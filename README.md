@@ -127,6 +127,11 @@ Debug APK появится в `app/build/outputs/apk/debug/app-debug.apk`.
 
 Приложение поддерживает Android 6.0 и новее (minSdk 23). Целевая версия API 36.
 
+## Сборка через GitHub Actions
+
+- `Android CI` собирает debug APK на push и pull request. Готовый файл лежит в артефактах запуска.
+- `Release` запускается при push тега `v<version>`, проверяет совпадение с `versionName`, собирает подписанный APK и создаёт GitHub Release. Для него в настройках репозитория должны быть секреты подписи; названия секретов указаны в workflow `Release`.
+
 ## Разрешения
 
 - `READ_MEDIA_AUDIO` на Android 13 и новее, `READ_EXTERNAL_STORAGE` на более старых версиях: доступ к аудиофайлам.
