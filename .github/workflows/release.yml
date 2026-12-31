@@ -79,7 +79,11 @@ jobs:
           set -euo pipefail
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           cp app/build/outputs/apk/release/app-release.apk "MusicPlayer-${TAG_VERSION}.apk"
-          TAG_MESSAGE="$(git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)' || true)"
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          TAG_MESSAGE=""
+          if [ "$(git cat-file -t "${GITHUB_REF_NAME}")" = "tag" ]; then
+            TAG_MESSAGE="$(git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)' || true)"
+          fi
           if [ -z "$TAG_MESSAGE" ]; then
             TAG_MESSAGE="Сборка из тега ${GITHUB_REF_NAME}. APK для Android 6.0 и новее. Подробности в README."
           fi
