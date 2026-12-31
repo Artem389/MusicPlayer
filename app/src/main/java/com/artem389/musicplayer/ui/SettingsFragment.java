@@ -32,6 +32,8 @@ import com.artem389.musicplayer.databinding.FragmentSettingsBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 
+import java.util.List;
+
 public class SettingsFragment extends Fragment {
     private static final int[] NOTIFICATION_TIMEOUTS = {0, 1, 5, 15, 30, 60};
 
@@ -42,6 +44,7 @@ public class SettingsFragment extends Fragment {
     private AlertDialog progressDialog;
     private TextView progressMessage;
     private LinearProgressIndicator progressBar;
+    private int exportScope = BackupManager.EXPORT_ALL;
 
     private final ActivityResultLauncher<Uri> exportTreeLauncher =
             registerForActivityResult(
@@ -88,7 +91,7 @@ public class SettingsFragment extends Fragment {
         binding.versionText.setText(getString(R.string.version_format, BuildConfig.VERSION_NAME));
         setupNotificationTimeout();
 
-        binding.exportButton.setOnClickListener(v -> exportTreeLauncher.launch(null));
+        binding.exportButton.setOnClickListener(v -> showExportScopeDialog());
         binding.importButton.setOnClickListener(v -> importTreeLauncher.launch(null));
         binding.checkUpdatesButton.setOnClickListener(v -> checkForUpdates());
         binding.statisticsButton.setOnClickListener(v ->
@@ -184,9 +187,34 @@ public class SettingsFragment extends Fragment {
         }
     }
 
+    private void showExportScopeDialog() {
+        final String[] options = {
+                getString(R.string.backup_export_music),
+                getString(R.string.backup_export_hidden),
+                getString(R.string.backup_export_other),
+                getString(R.string.backup_export_lyrics),
+                getString(R.string.backup_export_all)
+        };
+        final int[] scopes = {
+                BackupManager.EXPORT_MUSIC,
+                BackupManager.EXPORT_HIDDEN,
+                BackupManager.EXPORT_OTHER,
+                BackupManager.EXPORT_TEXTS,
+                BackupManager.EXPORT_ALL
+        };
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.backup_export_choose)
+                .setItems(options, (dialog, which) -> {
+                    exportScope = scopes[which];
+                    exportTreeLauncher.launch(null);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
     private void startExport(Uri uri) {
         showProgress(getString(R.string.backup_export));
-        backupManager.exportBackup(uri, backupListener());
+        backupManager.exportBackup(uri, exportScope, backupListener());
     }
 
     private void startImport(Uri uri) {
@@ -212,12 +240,31 @@ public class SettingsFragment extends Fragment {
             }
 
             @Override
-            public void onComplete(String message) {
+            public void onComplete(String message, List<String> failedFiles) {
                 if (!isAdded()) {
                     return;
                 }
                 dismissProgress();
-                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                if (failedFiles == null || failedFiles.isEmpty()) {
+                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                StringBuilder list = new StringBuilder();
+                for (int i = 0; i < failedFiles.size(); i++) {
+                    if (i > 0) {
+                        list.append('\n');
+                    }
+                    list.append(failedFiles.get(i));
+                }
+                new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.backup_export_partial_title)
+                        .setMessage(getString(
+                                R.string.backup_export_failed_count,
+                                failedFiles.size(),
+                                list.toString()
+                        ))
+                        .setPositiveButton(R.string.backup_close, null)
+                        .show();
             }
 
             @Override

@@ -807,12 +807,22 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                 .setTitle(R.string.rename_track)
                 .setView(input)
                 .setPositiveButton(R.string.save, null)
-                .setNegativeButton(R.string.cancel, null);
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.rename_by_metadata, null);
         if (!extension.isEmpty()) {
             builder.setMessage(getString(R.string.rename_track_note, "." + extension));
         }
         AlertDialog dialog = builder.create();
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+            String metadataName = metadataName(track);
+            if (metadataName.isEmpty()) {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            input.setText(metadataName);
+            input.setSelection(input.getText().length());
+        });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String value = input.getText() == null ? "" : input.getText().toString().trim();
             if (value.contains("/") || value.contains("\\") || value.isEmpty()
@@ -836,6 +846,21 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             dialog.dismiss();
             requestRename(track, newName);
         });
+    }
+
+    private String metadataName(Track track) {
+        String artist = track.artist == null ? "" : track.artist.trim();
+        String title = track.title == null ? "" : track.title.trim();
+        boolean hasArtist = !artist.isEmpty() && !artist.equals(getString(R.string.unknown_artist));
+        String value;
+        if (hasArtist && !title.isEmpty()) {
+            value = artist + " - " + title;
+        } else if (!title.isEmpty()) {
+            value = title;
+        } else {
+            value = artist;
+        }
+        return value.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
     }
 
     private void requestRename(Track track, String newName) {

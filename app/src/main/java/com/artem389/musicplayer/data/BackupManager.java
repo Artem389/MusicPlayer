@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,10 +37,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BackupManager {
+    public static final int EXPORT_ALL = 0;
+    public static final int EXPORT_MUSIC = 1;
+    public static final int EXPORT_HIDDEN = 2;
+    public static final int EXPORT_OTHER = 3;
+    public static final int EXPORT_TEXTS = 4;
+
     public interface Listener {
         void onProgress(String message, int current, int total);
 
-        void onComplete(String message);
+        void onComplete(String message, List<String> failedFiles);
 
         void onError(String message);
     }
@@ -69,10 +76,14 @@ public class BackupManager {
     }
 
     public void exportBackup(Uri treeUri, Listener listener) {
+        exportBackup(treeUri, EXPORT_ALL, listener);
+    }
+
+    public void exportBackup(Uri treeUri, int scope, Listener listener) {
         executor.execute(() -> {
             try {
-                doExport(treeUri, listener);
-                mainHandler.post(() -> listener.onComplete("Экспорт завершён"));
+                List<String> failedFiles = doExport(treeUri, scope, listener);
+                mainHandler.post(() -> listener.onComplete("Экспорт завершён", failedFiles));
             } catch (Exception exception) {
                 mainHandler.post(() -> listener.onError(message(exception)));
             }
@@ -83,14 +94,18 @@ public class BackupManager {
         executor.execute(() -> {
             try {
                 doImport(treeUri, listener);
-                mainHandler.post(() -> listener.onComplete("Импорт завершён"));
+                mainHandler.post(() -> listener.onComplete(
+                        "Импорт завершён",
+                        Collections.emptyList()
+                ));
             } catch (Exception exception) {
                 mainHandler.post(() -> listener.onError(message(exception)));
             }
         });
     }
 
-    private void doExport(Uri treeUri, Listener listener) throws IOException, JSONException {
+    private List<String> doExport(Uri treeUri, int scope, Listener listener)
+            throws IOException, JSONException {
         notifyProgress(listener, "Подготовка копии", 0, 1);
         DocumentFile tree = DocumentFile.fromTreeUri(context, treeUri);
         if (tree == null) {
@@ -112,49 +127,73 @@ public class BackupManager {
         }
 
         List<Track> allTracks = trackDao.getAllSync();
+        List<Lyrics> allLyrics = lyricsDao.getAllSync();
+        Set<Long> lyricTrackIds = new HashSet<>();
+        for (Lyrics lyrics : allLyrics) {
+            lyricTrackIds.add(lyrics.trackId);
+        }
+
         List<Track> tracks = new ArrayList<>();
+        boolean exportAudio = scope != EXPORT_TEXTS;
+        boolean exportLyrics = scope == EXPORT_ALL || scope == EXPORT_TEXTS;
         for (Track track : allTracks) {
-            if (!track.missing && !track.ignored) {
+            if (track.missing || track.ignored) {
+                continue;
+            }
+            if (scope == EXPORT_ALL) {
+                tracks.add(track);
+            } else if (scope == EXPORT_TEXTS) {
+                if (lyricTrackIds.contains(track.id)) {
+                    tracks.add(track);
+                }
+            } else if (scope == EXPORT_MUSIC && track.category == Track.CATEGORY_MUSIC) {
+                tracks.add(track);
+            } else if (scope == EXPORT_HIDDEN && track.category == Track.CATEGORY_HIDDEN) {
+                tracks.add(track);
+            } else if (scope == EXPORT_OTHER && track.category == Track.CATEGORY_OTHER) {
                 tracks.add(track);
             }
         }
 
         Map<Long, String> backupPathByTrackId = new HashMap<>();
         Set<String> usedNames = new HashSet<>();
+        List<String> failedFiles = new ArrayList<>();
         JSONArray tracksJson = new JSONArray();
-        int total = tracks.size() + 3;
+        int total = tracks.size() + (exportLyrics ? 1 : 0) + 3;
         int progress = 0;
 
         for (Track track : tracks) {
             String fileName = uniqueFileName(track.displayName, track.id, usedNames);
-            String mimeType = mimeTypeFor(track.mimeType, fileName);
-            DocumentFile target = musicDir.createFile(mimeType, fileName);
-            if (target == null) {
-                throw new IOException("Не удалось создать файл " + fileName);
-            }
-            copyContentToDocument(Uri.parse(track.contentUri), target);
             String backupPath = "music/" + fileName;
-            backupPathByTrackId.put(track.id, backupPath);
+            boolean copied = false;
+            if (exportAudio) {
+                DocumentFile target = null;
+                try {
+                    String mimeType = mimeTypeFor(track.mimeType, fileName);
+                    target = musicDir.createFile(mimeType, fileName);
+                    if (target == null) {
+                        throw new IOException("Не удалось создать файл " + fileName);
+                    }
+                    copyContentToDocument(Uri.parse(track.contentUri), target);
+                    copied = true;
+                } catch (Exception exception) {
+                    if (target != null) {
+                        try {
+                            target.delete();
+                        } catch (RuntimeException ignoredException) {
+                            // The partial file is not part of the backup either way.
+                        }
+                    }
+                    failedFiles.add(displayName(track) + ": " + message(exception));
+                }
+            } else {
+                copied = true;
+            }
 
-            JSONObject item = new JSONObject();
-            item.put("backupPath", backupPath);
-            item.put("displayName", track.displayName);
-            item.put("mimeType", track.mimeType);
-            item.put("title", track.title);
-            item.put("artist", track.artist);
-            item.put("album", track.album);
-            item.put("favorite", track.favorite);
-            item.put("category", track.category);
-            item.put("categoryManual", track.categoryManual);
-            item.put("duration", track.duration);
-            item.put("dateAdded", track.dateAdded);
-            item.put("dateModified", track.dateModified);
-            item.put("size", track.size);
-            item.put("playCount", track.playCount);
-            item.put("skipCount", track.skipCount);
-            item.put("lastPlayedAt", track.lastPlayedAt);
-            item.put("lastSkippedAt", track.lastSkippedAt);
-            tracksJson.put(item);
+            if (copied) {
+                backupPathByTrackId.put(track.id, backupPath);
+                tracksJson.put(trackJson(track, backupPath, exportAudio));
+            }
 
             progress++;
             notifyProgress(listener, "Копирование музыки", progress, total);
@@ -188,19 +227,42 @@ public class BackupManager {
                 settingsRepository.getNotificationTimeoutMinutes());
 
         JSONArray lyricsJson = new JSONArray();
-        for (Lyrics lyrics : lyricsDao.getAllSync()) {
-            String backupPath = backupPathByTrackId.get(lyrics.trackId);
-            if (backupPath == null) {
-                continue;
+        if (exportLyrics) {
+            Set<String> usedLyricNames = new HashSet<>();
+            for (Lyrics lyrics : allLyrics) {
+                String backupPath = backupPathByTrackId.get(lyrics.trackId);
+                if (backupPath == null) {
+                    continue;
+                }
+                JSONObject item = new JSONObject();
+                item.put("backupPath", backupPath);
+                item.put("source", lyrics.source);
+                item.put("plainText", lyrics.plainText);
+                item.put("syncedText", lyrics.syncedText);
+                item.put("lrclibId", lyrics.lrclibId);
+                item.put("updatedAt", lyrics.updatedAt);
+                lyricsJson.put(item);
+
+                String text = lyrics.syncedText != null && !lyrics.syncedText.trim().isEmpty()
+                        ? lyrics.syncedText
+                        : lyrics.plainText;
+                if (text == null || text.trim().isEmpty()) {
+                    continue;
+                }
+                String base = backupPath.substring("music/".length());
+                int dot = base.lastIndexOf('.');
+                if (dot > 0) {
+                    base = base.substring(0, dot);
+                }
+                String name = uniqueFileName(base + ".lrc", lyrics.trackId, usedLyricNames);
+                try {
+                    writeText(lyricsDir, name, "text/x-lrc", text);
+                } catch (Exception exception) {
+                    failedFiles.add("lyrics/" + name + ": " + message(exception));
+                }
             }
-            JSONObject item = new JSONObject();
-            item.put("backupPath", backupPath);
-            item.put("source", lyrics.source);
-            item.put("plainText", lyrics.plainText);
-            item.put("syncedText", lyrics.syncedText);
-            item.put("lrclibId", lyrics.lrclibId);
-            item.put("updatedAt", lyrics.updatedAt);
-            lyricsJson.put(item);
+            progress++;
+            notifyProgress(listener, "Копирование текстов", progress, total);
         }
 
         JSONObject root = new JSONObject();
@@ -228,6 +290,7 @@ public class BackupManager {
         writeText(backupRoot, ".nomedia", "application/octet-stream", "");
         progress = total;
         notifyProgress(listener, "Готово", progress, total);
+        return failedFiles;
     }
 
     private void doImport(Uri treeUri, Listener listener) throws IOException, JSONException {
@@ -314,6 +377,11 @@ public class BackupManager {
                 existingIdByBackupPath.put(backupPath, existing.id);
                 progress++;
                 notifyProgress(listener, "Проверка уже импортированных треков", progress, total);
+                continue;
+            }
+            if (!item.optBoolean("hasAudio", true)) {
+                progress++;
+                notifyProgress(listener, "Проверка текстов без музыки", progress, total);
                 continue;
             }
             String fileName = backupPath.startsWith("music/")
@@ -531,6 +599,40 @@ public class BackupManager {
             copy(in, out);
             return out.toString(StandardCharsets.UTF_8.name());
         }
+    }
+
+    private static JSONObject trackJson(Track track, String backupPath, boolean hasAudio)
+            throws JSONException {
+        JSONObject item = new JSONObject();
+        item.put("backupPath", backupPath);
+        item.put("displayName", track.displayName);
+        item.put("mimeType", track.mimeType);
+        item.put("title", track.title);
+        item.put("artist", track.artist);
+        item.put("album", track.album);
+        item.put("favorite", track.favorite);
+        item.put("category", track.category);
+        item.put("categoryManual", track.categoryManual);
+        item.put("duration", track.duration);
+        item.put("dateAdded", track.dateAdded);
+        item.put("dateModified", track.dateModified);
+        item.put("size", track.size);
+        item.put("playCount", track.playCount);
+        item.put("skipCount", track.skipCount);
+        item.put("lastPlayedAt", track.lastPlayedAt);
+        item.put("lastSkippedAt", track.lastSkippedAt);
+        item.put("hasAudio", hasAudio);
+        return item;
+    }
+
+    private static String displayName(Track track) {
+        if (track.displayName != null && !track.displayName.trim().isEmpty()) {
+            return track.displayName;
+        }
+        if (track.title != null && !track.title.trim().isEmpty()) {
+            return track.title;
+        }
+        return "track-" + track.id;
     }
 
     private static String uniqueFileName(String displayName, long trackId, Set<String> used) {

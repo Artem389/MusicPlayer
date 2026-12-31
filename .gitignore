@@ -17,3 +17,4 @@ keystore.properties
 HANDOFF.md
 window.xml
 ui-dump*.xml
+/.gradle-home/

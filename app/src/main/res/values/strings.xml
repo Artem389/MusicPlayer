@@ -112,6 +112,7 @@
     <string name="rename_track">Переименовать файл</string>
     <string name="rename_track_hint">Новое имя</string>
     <string name="rename_track_note">Расширение %1$s сохранится.</string>
+    <string name="rename_by_metadata">По метаданным</string>
     <string name="renamed">Файл переименован</string>
     <string name="rename_failed">Не удалось переименовать файл</string>
     <string name="delete_track">Удалить файл</string>
@@ -122,8 +123,16 @@
     <string name="share_audio">Поделиться аудио</string>
     <string name="backup_title">Резервная копия</string>
     <string name="backup_export">Экспорт музыки и настроек</string>
+    <string name="backup_export_choose">Что экспортировать</string>
+    <string name="backup_export_music">Музыка</string>
+    <string name="backup_export_hidden">Скрытые</string>
+    <string name="backup_export_other">Прочие</string>
+    <string name="backup_export_lyrics">Тексты</string>
+    <string name="backup_export_all">Все</string>
+    <string name="backup_export_partial_title">Экспорт завершён с ошибками</string>
+    <string name="backup_export_failed_count">Не удалось экспортировать файлов: %1$d\n\n%2$s</string>
     <string name="backup_import">Импорт из копии</string>
-    <string name="backup_note">Экспорт создаёт папку MusicPlayerBackup в выбранном месте. Импорт добавляет музыку в библиотеку и восстанавливает настройки, избранное, категории и плейлисты.</string>
+    <string name="backup_note">Экспорт создаёт папку MusicPlayerBackup в выбранном месте. Перед экспортом можно выбрать музыку, скрытые, прочие, тексты или всё. Импорт добавляет музыку в библиотеку и восстанавливает настройки, избранное, категории и плейлисты.</string>
     <string name="backup_select_folder">Выберите папку</string>
     <string name="backup_error">Ошибка</string>
     <string name="backup_close">Закрыть</string>
