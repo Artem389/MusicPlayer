@@ -37,11 +37,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BackupManager {
-    public static final int EXPORT_ALL = 0;
     public static final int EXPORT_MUSIC = 1;
-    public static final int EXPORT_HIDDEN = 2;
-    public static final int EXPORT_OTHER = 3;
-    public static final int EXPORT_TEXTS = 4;
+    public static final int EXPORT_HIDDEN = 1 << 1;
+    public static final int EXPORT_OTHER = 1 << 2;
+    public static final int EXPORT_TEXTS = 1 << 3;
+    public static final int EXPORT_SETTINGS = 1 << 4;
+    public static final int EXPORT_ALL = EXPORT_MUSIC
+            | EXPORT_HIDDEN
+            | EXPORT_OTHER
+            | EXPORT_TEXTS
+            | EXPORT_SETTINGS;
 
     public interface Listener {
         void onProgress(String message, int current, int total);
@@ -133,24 +138,36 @@ public class BackupManager {
             lyricTrackIds.add(lyrics.trackId);
         }
 
-        List<Track> tracks = new ArrayList<>();
-        boolean exportAudio = scope != EXPORT_TEXTS;
-        boolean exportLyrics = scope == EXPORT_ALL || scope == EXPORT_TEXTS;
+        boolean exportMusic = (scope & EXPORT_MUSIC) != 0;
+        boolean exportHidden = (scope & EXPORT_HIDDEN) != 0;
+        boolean exportOther = (scope & EXPORT_OTHER) != 0;
+        boolean exportLyrics = (scope & EXPORT_TEXTS) != 0;
+        boolean exportSettings = (scope & EXPORT_SETTINGS) != 0;
+
+        Set<Long> audioTrackIds = new HashSet<>();
+        Set<Long> plannedTrackIds = new HashSet<>();
         for (Track track : allTracks) {
             if (track.missing || track.ignored) {
                 continue;
             }
-            if (scope == EXPORT_ALL) {
-                tracks.add(track);
-            } else if (scope == EXPORT_TEXTS) {
-                if (lyricTrackIds.contains(track.id)) {
-                    tracks.add(track);
-                }
-            } else if (scope == EXPORT_MUSIC && track.category == Track.CATEGORY_MUSIC) {
-                tracks.add(track);
-            } else if (scope == EXPORT_HIDDEN && track.category == Track.CATEGORY_HIDDEN) {
-                tracks.add(track);
-            } else if (scope == EXPORT_OTHER && track.category == Track.CATEGORY_OTHER) {
+            boolean audioSelected = (exportMusic && track.category == Track.CATEGORY_MUSIC)
+                    || (exportHidden && track.category == Track.CATEGORY_HIDDEN)
+                    || (exportOther && track.category == Track.CATEGORY_OTHER);
+            if (audioSelected) {
+                audioTrackIds.add(track.id);
+                plannedTrackIds.add(track.id);
+            }
+            if (exportLyrics && lyricTrackIds.contains(track.id)) {
+                plannedTrackIds.add(track.id);
+            }
+            if (exportSettings) {
+                plannedTrackIds.add(track.id);
+            }
+        }
+
+        List<Track> tracks = new ArrayList<>();
+        for (Track track : allTracks) {
+            if (plannedTrackIds.contains(track.id)) {
                 tracks.add(track);
             }
         }
@@ -165,8 +182,9 @@ public class BackupManager {
         for (Track track : tracks) {
             String fileName = uniqueFileName(track.displayName, track.id, usedNames);
             String backupPath = "music/" + fileName;
-            boolean copied = false;
-            if (exportAudio) {
+            backupPathByTrackId.put(track.id, backupPath);
+            boolean hasAudio = false;
+            if (audioTrackIds.contains(track.id)) {
                 DocumentFile target = null;
                 try {
                     String mimeType = mimeTypeFor(track.mimeType, fileName);
@@ -175,7 +193,7 @@ public class BackupManager {
                         throw new IOException("Не удалось создать файл " + fileName);
                     }
                     copyContentToDocument(Uri.parse(track.contentUri), target);
-                    copied = true;
+                    hasAudio = true;
                 } catch (Exception exception) {
                     if (target != null) {
                         try {
@@ -186,17 +204,18 @@ public class BackupManager {
                     }
                     failedFiles.add(displayName(track) + ": " + message(exception));
                 }
-            } else {
-                copied = true;
             }
-
-            if (copied) {
-                backupPathByTrackId.put(track.id, backupPath);
-                tracksJson.put(trackJson(track, backupPath, exportAudio));
+            if (exportSettings) {
+                tracksJson.put(trackJson(track, backupPath, hasAudio));
             }
 
             progress++;
-            notifyProgress(listener, "Копирование музыки", progress, total);
+            notifyProgress(
+                    listener,
+                    hasAudio ? "Копирование музыки" : "Сохранение списка",
+                    progress,
+                    total
+            );
         }
 
         JSONArray playlistsJson = new JSONArray();
@@ -234,14 +253,16 @@ public class BackupManager {
                 if (backupPath == null) {
                     continue;
                 }
-                JSONObject item = new JSONObject();
-                item.put("backupPath", backupPath);
-                item.put("source", lyrics.source);
-                item.put("plainText", lyrics.plainText);
-                item.put("syncedText", lyrics.syncedText);
-                item.put("lrclibId", lyrics.lrclibId);
-                item.put("updatedAt", lyrics.updatedAt);
-                lyricsJson.put(item);
+                if (exportSettings) {
+                    JSONObject item = new JSONObject();
+                    item.put("backupPath", backupPath);
+                    item.put("source", lyrics.source);
+                    item.put("plainText", lyrics.plainText);
+                    item.put("syncedText", lyrics.syncedText);
+                    item.put("lrclibId", lyrics.lrclibId);
+                    item.put("updatedAt", lyrics.updatedAt);
+                    lyricsJson.put(item);
+                }
 
                 String text = lyrics.syncedText != null && !lyrics.syncedText.trim().isEmpty()
                         ? lyrics.syncedText
@@ -265,28 +286,30 @@ public class BackupManager {
             notifyProgress(listener, "Копирование текстов", progress, total);
         }
 
-        JSONObject root = new JSONObject();
-        root.put("version", BACKUP_VERSION);
-        root.put("appVersion", BuildConfig.VERSION_NAME);
-        root.put("createdAt", System.currentTimeMillis());
-        root.put("settings", settings);
-        root.put("tracks", tracksJson);
-        root.put("playlists", playlistsJson);
-        root.put("lyrics", lyricsJson);
+        if (exportSettings) {
+            JSONObject root = new JSONObject();
+            root.put("version", BACKUP_VERSION);
+            root.put("appVersion", BuildConfig.VERSION_NAME);
+            root.put("createdAt", System.currentTimeMillis());
+            root.put("settings", settings);
+            root.put("tracks", tracksJson);
+            root.put("playlists", playlistsJson);
+            root.put("lyrics", lyricsJson);
 
-        writeText(backupRoot, "backup.json", "application/json", root.toString(2));
-        writeText(
-                backupRoot,
-                "README.txt",
-                "text/plain",
-                "Резервная копия MusicPlayer.\n\n"
-                        + "music/ — аудиофайлы.\n"
-                        + "lyrics/ — тексты, если они уже сохранены.\n"
-                        + "backup.json — настройки, избранное, категории, плейлисты "
-                        + "и история прослушиваний.\n\n"
-                        + "Импорт: MusicPlayer -> Настройки -> Импорт из копии, "
-                        + "затем выбрать эту папку.\n"
-        );
+            writeText(backupRoot, "backup.json", "application/json", root.toString(2));
+            writeText(
+                    backupRoot,
+                    "README.txt",
+                    "text/plain",
+                    "Резервная копия MusicPlayer.\n\n"
+                            + "music/ — аудиофайлы.\n"
+                            + "lyrics/ — тексты, если они уже сохранены.\n"
+                            + "backup.json — настройки, избранное, категории, плейлисты "
+                            + "и история прослушиваний.\n\n"
+                            + "Импорт: MusicPlayer -> Настройки -> Импорт из копии, "
+                            + "затем выбрать эту папку.\n"
+            );
+        }
         writeText(backupRoot, ".nomedia", "application/octet-stream", "");
         progress = total;
         notifyProgress(listener, "Готово", progress, total);

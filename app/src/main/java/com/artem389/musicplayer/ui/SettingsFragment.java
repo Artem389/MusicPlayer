@@ -193,23 +193,44 @@ public class SettingsFragment extends Fragment {
                 getString(R.string.backup_export_hidden),
                 getString(R.string.backup_export_other),
                 getString(R.string.backup_export_lyrics),
-                getString(R.string.backup_export_all)
+                getString(R.string.backup_export_settings)
         };
-        final int[] scopes = {
+        final int[] flags = {
                 BackupManager.EXPORT_MUSIC,
                 BackupManager.EXPORT_HIDDEN,
                 BackupManager.EXPORT_OTHER,
                 BackupManager.EXPORT_TEXTS,
-                BackupManager.EXPORT_ALL
+                BackupManager.EXPORT_SETTINGS
         };
-        new MaterialAlertDialogBuilder(requireContext())
+        final boolean[] checked = {true, true, true, true, true};
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.backup_export_choose)
-                .setItems(options, (dialog, which) -> {
-                    exportScope = scopes[which];
-                    exportTreeLauncher.launch(null);
-                })
+                .setMultiChoiceItems(options, checked, (d, which, isChecked) ->
+                        checked[which] = isChecked
+                )
+                .setPositiveButton(R.string.backup_export_start, null)
                 .setNegativeButton(R.string.cancel, null)
-                .show();
+                .create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            int selected = 0;
+            for (int i = 0; i < checked.length; i++) {
+                if (checked[i]) {
+                    selected |= flags[i];
+                }
+            }
+            if (selected == 0) {
+                Toast.makeText(
+                        requireContext(),
+                        R.string.backup_export_empty,
+                        Toast.LENGTH_SHORT
+                ).show();
+                return;
+            }
+            exportScope = selected;
+            dialog.dismiss();
+            exportTreeLauncher.launch(null);
+        });
     }
 
     private void startExport(Uri uri) {

@@ -19,6 +19,11 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.format.Formatter;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -52,16 +57,21 @@ import com.artem389.musicplayer.R;
 import com.artem389.musicplayer.data.AudioScanner;
 import com.artem389.musicplayer.data.CoverLoader;
 import com.artem389.musicplayer.data.LibraryQuery;
+import com.artem389.musicplayer.data.MetadataEditor;
 import com.artem389.musicplayer.data.Playlist;
 import com.artem389.musicplayer.data.Track;
 import com.artem389.musicplayer.databinding.FragmentLibraryBinding;
+import com.artem389.musicplayer.playback.PlaybackHelper;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private static final int ID_FAVORITES = 1;
@@ -79,11 +89,26 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private List<String> authors = new ArrayList<>();
     private List<Playlist> playlists = new ArrayList<>();
     private Track pendingDeleteTrack;
-    private Track pendingRenameTrack;
-    private String pendingRenameName;
+    private TrackEdit pendingEdit;
+    private MetadataEditor metadataEditor;
     private MenuItem scanningMenuItem;
     private long pendingScrollTrackId = -1L;
     private static boolean permissionRequested;
+
+    private static class TrackEdit {
+        Track track;
+        String newName;
+        String title;
+        String artist;
+        String album;
+        boolean metadataChanged;
+    }
+
+    private static class MetadataInputs {
+        EditText title;
+        EditText artist;
+        EditText album;
+    }
 
     private final ActivityResultLauncher<String> audioPermissionLauncher =
             registerForActivityResult(
@@ -119,12 +144,10 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             registerForActivityResult(
                     new ActivityResultContracts.StartIntentSenderForResult(),
                     result -> {
-                        Track track = pendingRenameTrack;
-                        String name = pendingRenameName;
-                        pendingRenameTrack = null;
-                        pendingRenameName = null;
-                        if (track != null && name != null && result.getResultCode() == Activity.RESULT_OK) {
-                            renameDirectly(track, name);
+                        TrackEdit edit = pendingEdit;
+                        pendingEdit = null;
+                        if (edit != null && result.getResultCode() == Activity.RESULT_OK) {
+                            performEdit(edit);
                         }
                     }
             );
@@ -134,23 +157,23 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                     new ActivityResultContracts.RequestPermission(),
                     granted -> {
                         Track deleteTrack = pendingDeleteTrack;
-                        Track renameTrack = pendingRenameTrack;
-                        String renameName = pendingRenameName;
+                        TrackEdit edit = pendingEdit;
                         pendingDeleteTrack = null;
-                        pendingRenameTrack = null;
-                        pendingRenameName = null;
+                        pendingEdit = null;
                         if (!granted) {
-                            Toast.makeText(
-                                    requireContext(),
-                                    renameTrack != null
-                                            ? R.string.rename_failed
-                                            : R.string.delete_failed,
-                                    Toast.LENGTH_SHORT
-                            ).show();
+                            int message = edit != null
+                                    ? (edit.metadataChanged
+                                            ? R.string.metadata_failed
+                                            : R.string.rename_failed)
+                                    : (deleteTrack != null
+                                            ? R.string.delete_failed
+                                            : R.string.rename_failed);
+                            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT)
+                                    .show();
                         } else if (deleteTrack != null) {
                             deleteDirectly(deleteTrack);
-                        } else if (renameTrack != null && renameName != null) {
-                            renameDirectly(renameTrack, renameName);
+                        } else if (edit != null) {
+                            performEdit(edit);
                         }
                     }
             );
@@ -170,6 +193,7 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(requireActivity()).get(LibraryViewModel.class);
+        metadataEditor = new MetadataEditor(requireContext());
 
         binding.toolbar.setTitle(R.string.app_name);
         binding.toolbar.inflateMenu(R.menu.library_menu);
@@ -796,126 +820,430 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private void showRenameDialog(Track track) {
         String currentName = track.displayName == null ? "" : track.displayName;
         String extension = AudioScanner.extensionOfFile(currentName);
-        String baseName = AudioScanner.baseName(currentName);
-        EditText input = new EditText(requireContext());
-        input.setHint(R.string.rename_track_hint);
-        input.setSingleLine(true);
-        input.setText(baseName);
-        input.setSelection(input.getText().length());
+        String baseName = AudioScanner.baseName(currentName)
+                .replace('\n', ' ')
+                .replace('\r', ' ');
+
+        View content = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_rename_track, null);
+        int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.62f);
+        ViewGroup.LayoutParams contentParams = content.getLayoutParams();
+        if (contentParams == null) {
+            contentParams = new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    maxHeight
+            );
+        } else {
+            contentParams.height = maxHeight;
+        }
+        content.setLayoutParams(contentParams);
+
+        EditText nameInput = content.findViewById(R.id.renameName);
+        nameInput.setFilters(new InputFilter[]{
+                (source, start, end, dest, dstart, dend) ->
+                        source.subSequence(start, end).toString()
+                                .replace('\n', ' ')
+                                .replace('\r', ' ')
+        });
+        nameInput.setText(baseName);
+        nameInput.setSelection(nameInput.getText().length());
+        MetadataInputs metadata = addMetadataRows(
+                content.findViewById(R.id.renameMetadataContainer),
+                track
+        );
+
+        final String suffix = extension.isEmpty() ? "" : "." + extension;
+        TextView preview = content.findViewById(R.id.renamePreview);
+        final Runnable updatePreview = () -> {
+            String value = textOf(nameInput);
+            preview.setText(getString(R.string.rename_preview, value + suffix));
+        };
+        TextWatcher watcher = new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                updatePreview.run();
+            }
+        };
+        nameInput.addTextChangedListener(watcher);
+        updatePreview.run();
 
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.rename_track)
-                .setView(input)
-                .setPositiveButton(R.string.save, null)
-                .setNegativeButton(R.string.cancel, null)
-                .setNeutralButton(R.string.rename_by_metadata, null);
-        if (!extension.isEmpty()) {
-            builder.setMessage(getString(R.string.rename_track_note, "." + extension));
-        }
+                .setView(content);
         AlertDialog dialog = builder.create();
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
-            String metadataName = metadataName(track);
-            if (metadataName.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+        View metadataButton = content.findViewById(R.id.renameFromMetadata);
+        View cancelButton = content.findViewById(R.id.renameCancel);
+        View saveButton = content.findViewById(R.id.renameSave);
+        metadataButton.setOnClickListener(view -> {
+            String artist = textOf(metadata.artist);
+            String title = textOf(metadata.title);
+            String value;
+            if (!artist.isEmpty() && !title.isEmpty()) {
+                value = artist + " - " + title;
+            } else if (!title.isEmpty()) {
+                value = title;
+            } else {
+                value = artist;
+            }
+            if (value.isEmpty()) {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT)
+                        .show();
                 return;
             }
-            input.setText(metadataName);
-            input.setSelection(input.getText().length());
+            nameInput.setText(value);
+            nameInput.setSelection(nameInput.getText().length());
         });
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String value = input.getText() == null ? "" : input.getText().toString().trim();
+        cancelButton.setOnClickListener(view -> dialog.dismiss());
+        saveButton.setOnClickListener(view -> {
+            String value = textOf(nameInput).replace('\n', ' ').replace('\r', ' ');
             if (value.contains("/") || value.contains("\\") || value.isEmpty()
                     || value.equals(".") || value.equals("..")) {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT)
+                        .show();
                 return;
             }
-            String suffix = extension.isEmpty() ? "" : "." + extension;
-            if (!suffix.isEmpty() && value.toLowerCase(java.util.Locale.ROOT).endsWith(suffix)) {
+            if (!suffix.isEmpty()
+                    && value.toLowerCase(Locale.ROOT).endsWith(suffix.toLowerCase(Locale.ROOT))) {
                 value = value.substring(0, value.length() - suffix.length()).trim();
             }
             if (value.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT)
+                        .show();
                 return;
             }
             String newName = value + suffix;
-            if (newName.equals(currentName)) {
+
+            String newTitle = textOf(metadata.title).replace('\n', ' ').replace('\r', ' ');
+            String newArtist = textOf(metadata.artist).replace('\n', ' ').replace('\r', ' ');
+            String newAlbum = textOf(metadata.album).replace('\n', ' ').replace('\r', ' ');
+            boolean metadataChanged =
+                    !newTitle.equals(displayableTitle(track))
+                            || !newArtist.equals(displayableArtist(track))
+                            || !newAlbum.equals(displayableAlbum(track));
+            boolean nameChanged = !newName.equals(currentName);
+            if (!nameChanged && !metadataChanged) {
                 dialog.dismiss();
                 return;
             }
             dialog.dismiss();
-            requestRename(track, newName);
+            TrackEdit edit = new TrackEdit();
+            edit.track = track;
+            edit.newName = nameChanged ? newName : null;
+            edit.title = newTitle;
+            edit.artist = newArtist;
+            edit.album = newAlbum;
+            edit.metadataChanged = metadataChanged;
+            requestEdit(edit);
         });
     }
 
-    private String metadataName(Track track) {
-        String artist = track.artist == null ? "" : track.artist.trim();
-        String title = track.title == null ? "" : track.title.trim();
-        boolean hasArtist = !artist.isEmpty() && !artist.equals(getString(R.string.unknown_artist));
-        String value;
-        if (hasArtist && !title.isEmpty()) {
-            value = artist + " - " + title;
-        } else if (!title.isEmpty()) {
-            value = title;
-        } else {
-            value = artist;
-        }
-        return value.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+    private static String textOf(EditText input) {
+        return input.getText() == null ? "" : input.getText().toString().trim();
     }
 
-    private void requestRename(Track track, String newName) {
+    private String displayableTitle(Track track) {
+        String title = track.title == null ? "" : track.title.trim();
+        if (title.isEmpty() || title.equals("Без названия")) {
+            return "";
+        }
+        return title;
+    }
+
+    private String displayableArtist(Track track) {
+        String artist = track.artist == null ? "" : track.artist.trim();
+        if (artist.isEmpty() || artist.equals(getString(R.string.unknown_artist))) {
+            return "";
+        }
+        return artist;
+    }
+
+    private String displayableAlbum(Track track) {
+        return track.album == null ? "" : track.album.trim();
+    }
+
+    private MetadataInputs addMetadataRows(LinearLayout container, Track track) {
+        MetadataInputs inputs = new MetadataInputs();
+        inputs.title = addEditableMetadataRow(
+                container,
+                R.string.meta_title,
+                displayableTitle(track)
+        );
+        inputs.artist = addEditableMetadataRow(
+                container,
+                R.string.meta_artist,
+                displayableArtist(track)
+        );
+        inputs.album = addEditableMetadataRow(
+                container,
+                R.string.meta_album,
+                displayableAlbum(track)
+        );
+        addMetadataRow(
+                container,
+                R.string.meta_genre,
+                track.genre == null ? "" : track.genre.trim()
+        );
+        addMetadataRow(
+                container,
+                R.string.meta_duration,
+                track.duration > 0 ? PlaybackHelper.formatDuration(track.duration) : ""
+        );
+        addMetadataRow(
+                container,
+                R.string.meta_size,
+                track.size > 0
+                        ? Formatter.formatShortFileSize(requireContext(), track.size)
+                        : ""
+        );
+        SimpleDateFormat dateFormat = new SimpleDateFormat(
+                "dd.MM.yyyy HH:mm",
+                Locale.getDefault()
+        );
+        addMetadataRow(
+                container,
+                R.string.date_added,
+                track.dateAdded > 0 ? dateFormat.format(new Date(track.dateAdded)) : ""
+        );
+        addMetadataRow(
+                container,
+                R.string.date_modified,
+                track.dateModified > 0 ? dateFormat.format(new Date(track.dateModified)) : ""
+        );
+        addMetadataRow(
+                container,
+                R.string.meta_mime,
+                track.mimeType == null ? "" : track.mimeType.trim()
+        );
+        addMetadataRow(
+                container,
+                R.string.meta_file,
+                track.displayName == null ? "" : track.displayName.trim()
+        );
+        String path = (track.relativePath == null ? "" : track.relativePath)
+                + (track.displayName == null ? "" : track.displayName);
+        addMetadataRow(container, R.string.meta_path, path.trim());
+        return inputs;
+    }
+
+    private EditText addEditableMetadataRow(
+            LinearLayout container,
+            int labelRes,
+            String value
+    ) {
+        EditText input = new EditText(requireContext());
+        input.setText(value == null ? "" : value);
+        input.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_primary));
+        input.setTextSize(13);
+        input.setSingleLine(false);
+        input.setMaxLines(3);
+        input.setInputType(
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        );
+        input.setPadding(0, 0, 0, 0);
+        input.setBackgroundTintList(
+                ColorStateList.valueOf(
+                        ContextCompat.getColor(requireContext(), R.color.accent)
+                )
+        );
+        addMetadataRowView(container, labelRes, input, 1.6f);
+        return input;
+    }
+
+    private void addMetadataRow(LinearLayout container, int labelRes, String value) {
+        TextView valueView = new TextView(requireContext());
+        valueView.setText(value == null ? "" : value);
+        valueView.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_primary));
+        valueView.setTextSize(13);
+        valueView.setSingleLine(false);
+        valueView.setTextIsSelectable(true);
+        addMetadataRowView(container, labelRes, valueView, 1.6f);
+    }
+
+    private void addMetadataRowView(
+            LinearLayout container,
+            int labelRes,
+            View valueView,
+            float valueWeight
+    ) {
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        int vertical = Math.round(4 * getResources().getDisplayMetrics().density);
+        row.setPadding(0, vertical, 0, vertical);
+
+        TextView label = new TextView(requireContext());
+        label.setText(labelRes);
+        label.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_secondary));
+        label.setTextSize(13);
+        label.setSingleLine(false);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+        );
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                valueWeight
+        );
+
+        row.addView(label, labelParams);
+        row.addView(valueView, valueParams);
+        container.addView(row);
+    }
+
+    private void requestEdit(TrackEdit edit) {
+        if (edit.metadataChanged) {
+            requestMetadataEdit(edit);
+        } else {
+            requestRenameOnly(edit);
+        }
+    }
+
+    private void requestRenameOnly(TrackEdit edit) {
+        Track track = edit.track;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             if (ContextCompat.checkSelfPermission(
                     requireContext(),
                     Manifest.permission.WRITE_EXTERNAL_STORAGE
             ) != PackageManager.PERMISSION_GRANTED) {
-                pendingRenameTrack = track;
-                pendingRenameName = newName;
+                pendingEdit = edit;
                 writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
             } else {
-                renameDirectly(track, newName);
+                performEdit(edit);
             }
             return;
         }
 
         Uri uri = Uri.parse(track.contentUri);
         try {
-            if (updateDisplayName(uri, newName)) {
+            if (updateDisplayName(uri, edit.newName)) {
                 onRenamed(track);
                 return;
             }
         } catch (RecoverableSecurityException exception) {
-            pendingRenameTrack = track;
-            pendingRenameName = newName;
+            pendingEdit = edit;
             renameLauncher.launch(new IntentSenderRequest.Builder(
                     exception.getUserAction().getActionIntent().getIntentSender()
             ).build());
             return;
         } catch (SecurityException exception) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT)
+                        .show();
                 return;
             }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                PendingIntent writeRequest = MediaStore.createWriteRequest(
-                        requireContext().getContentResolver(),
-                        Collections.singletonList(uri)
-                );
-                pendingRenameTrack = track;
-                pendingRenameName = newName;
-                renameLauncher.launch(
-                        new IntentSenderRequest.Builder(writeRequest.getIntentSender()).build()
-                );
-            } catch (RuntimeException exception) {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
-            }
+            launchWriteRequest(edit, R.string.rename_failed);
             return;
         }
 
         Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+    }
+
+    private void requestMetadataEdit(TrackEdit edit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            if (ContextCompat.checkSelfPermission(
+                    requireContext(),
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED) {
+                pendingEdit = edit;
+                writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            } else {
+                performEdit(edit);
+            }
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            try {
+                updateDisplayName(
+                        Uri.parse(edit.track.contentUri),
+                        edit.track.displayName == null ? "" : edit.track.displayName
+                );
+                performEdit(edit);
+            } catch (RecoverableSecurityException exception) {
+                pendingEdit = edit;
+                renameLauncher.launch(new IntentSenderRequest.Builder(
+                        exception.getUserAction().getActionIntent().getIntentSender()
+                ).build());
+            } catch (SecurityException exception) {
+                Toast.makeText(requireContext(), R.string.metadata_failed, Toast.LENGTH_SHORT)
+                        .show();
+            }
+            return;
+        }
+
+        launchWriteRequest(edit, R.string.metadata_failed);
+    }
+
+    private void launchWriteRequest(TrackEdit edit, int errorRes) {
+        try {
+            PendingIntent writeRequest = MediaStore.createWriteRequest(
+                    requireContext().getContentResolver(),
+                    Collections.singletonList(Uri.parse(edit.track.contentUri))
+            );
+            pendingEdit = edit;
+            renameLauncher.launch(
+                    new IntentSenderRequest.Builder(writeRequest.getIntentSender()).build()
+            );
+        } catch (RuntimeException exception) {
+            Toast.makeText(requireContext(), errorRes, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void performEdit(TrackEdit edit) {
+        if (edit.metadataChanged) {
+            Toast.makeText(requireContext(), R.string.metadata_saving, Toast.LENGTH_SHORT)
+                    .show();
+            metadataEditor.apply(
+                    edit.track,
+                    edit.newName,
+                    edit.title,
+                    edit.artist,
+                    edit.album,
+                    new MetadataEditor.Callback() {
+                        @Override
+                        public void onComplete() {
+                            if (!isAdded()) {
+                                return;
+                            }
+                            Toast.makeText(
+                                    requireContext(),
+                                    R.string.metadata_saved,
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                            viewModel.rescan();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (!isAdded()) {
+                                return;
+                            }
+                            new MaterialAlertDialogBuilder(requireContext())
+                                    .setTitle(R.string.metadata_failed)
+                                    .setMessage(message)
+                                    .setPositiveButton(R.string.backup_close, null)
+                                    .show();
+                        }
+                    }
+            );
+            return;
+        }
+        renameDirectly(edit.track, edit.newName);
     }
 
     private void renameDirectly(Track track, String newName) {
@@ -923,7 +1251,8 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             if (updateDisplayName(Uri.parse(track.contentUri), newName)) {
                 onRenamed(track);
             } else {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT)
+                        .show();
             }
         } catch (SecurityException exception) {
             Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
