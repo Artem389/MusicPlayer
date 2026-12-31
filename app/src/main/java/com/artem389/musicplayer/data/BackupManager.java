@@ -270,8 +270,24 @@ public class BackupManager {
             throw new IOException("В копии нет папки music или списка треков");
         }
 
+        List<Track> existingTracks = trackRepository.scanNow();
+        if (existingTracks == null) {
+            throw new IOException("Не удалось прочитать текущую библиотеку");
+        }
+        Map<String, Track> existingByFingerprint = new HashMap<>();
+        for (Track track : existingTracks) {
+            if (track.missing || track.ignored) {
+                continue;
+            }
+            String trackFingerprint = fingerprint(track.displayName, track.size);
+            if (!existingByFingerprint.containsKey(trackFingerprint)) {
+                existingByFingerprint.put(trackFingerprint, track);
+            }
+        }
+
         Map<String, Long> mediaIdByBackupPath = new HashMap<>();
-        int total = tracksJson.length() + 2;
+        Map<String, Long> existingIdByBackupPath = new HashMap<>();
+        int total = tracksJson.length() + 3;
         int progress = 0;
         for (int i = 0; i < tracksJson.length(); i++) {
             JSONObject item = tracksJson.optJSONObject(i);
@@ -279,6 +295,16 @@ public class BackupManager {
                 continue;
             }
             String backupPath = item.optString("backupPath");
+            String displayName = item.optString("displayName", backupPath);
+            Track existing = existingByFingerprint.get(
+                    fingerprint(displayName, item.optLong("size", 0L))
+            );
+            if (existing != null) {
+                existingIdByBackupPath.put(backupPath, existing.id);
+                progress++;
+                notifyProgress(listener, "Проверка уже импортированных треков", progress, total);
+                continue;
+            }
             String fileName = backupPath.startsWith("music/")
                     ? backupPath.substring("music/".length())
                     : backupPath;
@@ -298,8 +324,10 @@ public class BackupManager {
             throw new IOException("Не удалось обновить библиотеку");
         }
         Map<Long, Track> trackByMediaId = new HashMap<>();
+        Map<Long, Track> trackById = new HashMap<>();
         for (Track track : tracks) {
             trackByMediaId.put(track.mediaId, track);
+            trackById.put(track.id, track);
         }
 
         Map<String, Track> importedTracks = new HashMap<>();
@@ -311,11 +339,16 @@ public class BackupManager {
                     continue;
                 }
                 String backupPath = item.optString("backupPath");
-                Long mediaId = mediaIdByBackupPath.get(backupPath);
-                if (mediaId == null) {
-                    continue;
+                Track track = null;
+                Long existingId = existingIdByBackupPath.get(backupPath);
+                if (existingId != null) {
+                    track = trackById.get(existingId);
+                } else {
+                    Long mediaId = mediaIdByBackupPath.get(backupPath);
+                    if (mediaId != null) {
+                        track = trackByMediaId.get(mediaId);
+                    }
                 }
-                Track track = trackByMediaId.get(mediaId);
                 if (track == null) {
                     continue;
                 }
@@ -505,6 +538,10 @@ public class BackupManager {
             counter++;
         }
         return candidate;
+    }
+
+    private static String fingerprint(String displayName, long size) {
+        return (displayName == null ? "" : displayName.toLowerCase(Locale.ROOT)) + "|" + size;
     }
 
     private static String mimeTypeFor(String declared, String fileName) {

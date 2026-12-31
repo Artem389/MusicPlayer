@@ -34,7 +34,14 @@ public class SettingsRepository {
         if (values.isEmpty()) {
             return "";
         }
-        return String.join(", ", values);
+        StringBuilder builder = new StringBuilder();
+        for (String value : values) {
+            if (builder.length() > 0) {
+                builder.append(", ");
+            }
+            builder.append(value);
+        }
+        return builder.toString();
     }
 
     public void setIgnoredExtensions(String raw) {

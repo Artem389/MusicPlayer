@@ -119,6 +119,7 @@
     <string name="lyrics_saved">Текст сохранён</string>
     <string name="lyrics_artist_unknown">Неизвестный исполнитель</string>
     <string name="lyrics_need_track">Трек не выбран</string>
+    <string name="lyrics_open">Открыть текст</string>
     <string name="no_playlists">Плейлистов пока нет</string>
     <string name="no_playlists_hint">Создайте плейлист на вкладке «Плейлисты».</string>
     <string name="playlist_empty">В плейлисте пока нет треков</string>

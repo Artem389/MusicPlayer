@@ -2,21 +2,37 @@ package com.artem389.musicplayer;
 
 import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Layout;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.Log;
+import android.view.View;
 import android.widget.SeekBar;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Observer;
 
 import com.artem389.musicplayer.data.CoverLoader;
+import com.artem389.musicplayer.data.LrcParser;
+import com.artem389.musicplayer.data.Lyrics;
+import com.artem389.musicplayer.data.LyricsRepository;
 import com.artem389.musicplayer.databinding.ActivityFullPlayerBinding;
 import com.artem389.musicplayer.playback.PlaybackService;
 import com.google.common.util.concurrent.ListenableFuture;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -32,6 +48,15 @@ public class FullPlayerActivity extends AppCompatActivity {
     private MediaController controller;
     private ListenableFuture<MediaController> controllerFuture;
     private boolean seeking;
+    private LyricsRepository lyricsRepository;
+    private LiveData<Lyrics> lyricsLiveData;
+    private Observer<Lyrics> lyricsObserver;
+    private long currentTrackId = -1L;
+    private List<LrcParser.Line> timedLines = new ArrayList<>();
+    private String plainLyricsText = "";
+    private String lyricsSource = "";
+    private int activeLyricLine = -1;
+    private boolean lyricsExpanded;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
     private final Runnable progressRunnable = new Runnable() {
@@ -50,7 +75,11 @@ public class FullPlayerActivity extends AppCompatActivity {
 
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.playPause.setOnClickListener(v -> togglePlayback());
-        binding.lyricsButton.setOnClickListener(v -> openLyrics());
+        binding.lyricsHeader.setOnClickListener(v -> toggleLyrics());
+        binding.openLyricsButton.setOnClickListener(v -> openLyrics());
+        lyricsRepository = ((MusicPlayerApp) getApplication()).getLyricsRepository();
+        binding.lyricsContent.setVisibility(View.GONE);
+        binding.lyricsExpandIcon.setImageResource(R.drawable.ic_expand_more);
         binding.previous.setOnClickListener(v -> {
             if (controller != null) {
                 controller.seekToPreviousMediaItem();
@@ -147,9 +176,11 @@ public class FullPlayerActivity extends AppCompatActivity {
             binding.title.setText(R.string.no_track);
             binding.artist.setText("");
             binding.playPause.setImageResource(R.drawable.ic_play);
+            clearLyrics();
             return;
         }
 
+        loadLyricsForCurrent(item);
         MediaMetadata metadata = item.mediaMetadata;
         binding.title.setText(metadata.title == null ? getString(R.string.playing) : metadata.title);
         binding.artist.setText(metadata.artist == null ? "" : metadata.artist);
@@ -196,6 +227,162 @@ public class FullPlayerActivity extends AppCompatActivity {
             binding.totalTime.setText(formatTime(duration));
         }
         binding.currentTime.setText(formatTime(position));
+        updateLyricsDisplay(position);
+    }
+
+    private void loadLyricsForCurrent(MediaItem item) {
+        long trackId;
+        try {
+            trackId = Long.parseLong(item.mediaId);
+        } catch (NumberFormatException exception) {
+            clearLyrics();
+            return;
+        }
+        if (trackId == currentTrackId) {
+            return;
+        }
+        currentTrackId = trackId;
+        if (lyricsLiveData != null && lyricsObserver != null) {
+            lyricsLiveData.removeObserver(lyricsObserver);
+        }
+        timedLines = new ArrayList<>();
+        plainLyricsText = "";
+        lyricsSource = "";
+        activeLyricLine = -2;
+        lyricsLiveData = lyricsRepository.observe(trackId);
+        lyricsObserver = this::onLyricsChanged;
+        lyricsLiveData.observe(this, lyricsObserver);
+    }
+
+    private void clearLyrics() {
+        if (lyricsLiveData != null && lyricsObserver != null) {
+            lyricsLiveData.removeObserver(lyricsObserver);
+        }
+        lyricsLiveData = null;
+        lyricsObserver = null;
+        currentTrackId = -1L;
+        timedLines = new ArrayList<>();
+        plainLyricsText = "";
+        lyricsSource = "";
+        activeLyricLine = -1;
+        binding.lyricsInlineText.setText(R.string.lyrics_not_loaded);
+        binding.lyricsSource.setText("");
+    }
+
+    private void onLyricsChanged(Lyrics lyrics) {
+        timedLines = new ArrayList<>();
+        plainLyricsText = "";
+        lyricsSource = "";
+        activeLyricLine = -2;
+        if (lyrics != null) {
+            lyricsSource = lyrics.source == null ? "" : lyrics.source;
+            String synced = lyrics.syncedText == null ? "" : lyrics.syncedText;
+            timedLines = LrcParser.parseTimed(synced);
+            String plain = lyrics.plainText;
+            if (plain == null || plain.trim().isEmpty()) {
+                plain = LrcParser.toPlainText(synced);
+            }
+            plainLyricsText = plain == null ? "" : plain;
+        }
+        updateLyricsDisplay(controller == null ? 0L : controller.getCurrentPosition());
+    }
+
+    private void toggleLyrics() {
+        lyricsExpanded = !lyricsExpanded;
+        binding.lyricsContent.setVisibility(lyricsExpanded ? View.VISIBLE : View.GONE);
+        binding.lyricsExpandIcon.setImageResource(
+                lyricsExpanded ? R.drawable.ic_expand_less : R.drawable.ic_expand_more
+        );
+        if (lyricsExpanded) {
+            activeLyricLine = -2;
+            updateLyricsDisplay(controller == null ? 0L : controller.getCurrentPosition());
+        }
+    }
+
+    private void updateLyricsDisplay(long position) {
+        if (binding == null) {
+            return;
+        }
+        if (timedLines == null || timedLines.isEmpty()) {
+            binding.lyricsInlineText.setText(
+                    plainLyricsText.isEmpty()
+                            ? getString(R.string.lyrics_not_loaded)
+                            : plainLyricsText
+            );
+            binding.lyricsSource.setText(sourceLabel(lyricsSource));
+            return;
+        }
+        int newLine = -1;
+        for (int i = 0; i < timedLines.size(); i++) {
+            if (timedLines.get(i).timeMs <= position) {
+                newLine = i;
+            } else {
+                break;
+            }
+        }
+        if (newLine != activeLyricLine) {
+            activeLyricLine = newLine;
+            renderTimedLyrics(newLine);
+        }
+    }
+
+    private void renderTimedLyrics(int activeLine) {
+        StringBuilder builder = new StringBuilder();
+        int[] starts = new int[timedLines.size()];
+        for (int i = 0; i < timedLines.size(); i++) {
+            starts[i] = builder.length();
+            builder.append(timedLines.get(i).text).append('\n');
+        }
+        SpannableString text = new SpannableString(builder.toString());
+        if (activeLine >= 0 && activeLine < timedLines.size()) {
+            int activeStart = starts[activeLine];
+            int activeEnd = activeStart + timedLines.get(activeLine).text.length();
+            text.setSpan(
+                    new BackgroundColorSpan(ContextCompat.getColor(this, R.color.accent_container)),
+                    activeStart,
+                    activeEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+            text.setSpan(
+                    new ForegroundColorSpan(ContextCompat.getColor(this, R.color.text_primary)),
+                    activeStart,
+                    activeEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+            text.setSpan(
+                    new StyleSpan(Typeface.BOLD),
+                    activeStart,
+                    activeEnd,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+        }
+        binding.lyricsInlineText.setText(text);
+        binding.lyricsSource.setText(sourceLabel(lyricsSource));
+
+        if (activeLine < 0) {
+            binding.lyricsScroll.smoothScrollTo(0, 0);
+            return;
+        }
+        final int offset = starts[activeLine];
+        binding.lyricsInlineText.post(() -> {
+            Layout layout = binding.lyricsInlineText.getLayout();
+            if (layout == null) {
+                return;
+            }
+            int line = layout.getLineForOffset(offset);
+            int y = layout.getLineTop(line);
+            binding.lyricsScroll.smoothScrollTo(0, Math.max(0, y - 8));
+        });
+    }
+
+    private String sourceLabel(String source) {
+        if ("lrclib".equals(source)) {
+            return getString(R.string.lyrics_source_lrclib);
+        }
+        if ("lrc".equals(source)) {
+            return getString(R.string.lyrics_source_lrc);
+        }
+        return "";
     }
 
     private void openLyrics() {
@@ -275,6 +462,9 @@ public class FullPlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         progressHandler.removeCallbacksAndMessages(null);
+        if (lyricsLiveData != null && lyricsObserver != null) {
+            lyricsLiveData.removeObserver(lyricsObserver);
+        }
         if (controller != null) {
             controller.removeListener(playerListener);
             controller.release();
