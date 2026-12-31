@@ -52,6 +52,10 @@ public interface PlaylistDao {
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
     void removeTrack(long playlistId, long trackId);
 
+    @Query("UPDATE playlist_tracks SET position = :position " +
+            "WHERE playlistId = :playlistId AND trackId = :trackId")
+    void updatePosition(long playlistId, long trackId, int position);
+
     @Query("UPDATE playlists SET updatedAt = :updatedAt WHERE id = :playlistId")
     void touch(long playlistId, long updatedAt);
 

@@ -45,14 +45,40 @@ public class TrackRepository {
     }
 
     public LiveData<List<Track>> observeFiltered(LibraryQuery query) {
-        return trackDao.observeFiltered(
+        String search = AudioScanner.normalize(query.search == null ? "" : query.search);
+        if (search.isEmpty()) {
+            return trackDao.observeFiltered(
+                    query.category,
+                    query.favoritesOnly ? 1 : 0,
+                    query.author == null ? "" : query.author,
+                    query.dateField,
+                    query.dateFrom,
+                    query.dateTo,
+                    "",
+                    query.sortMode
+            );
+        }
+        String ftsQuery = SearchQuery.buildFtsQuery(search);
+        if (ftsQuery.isEmpty()) {
+            return trackDao.observeFiltered(
+                    query.category,
+                    query.favoritesOnly ? 1 : 0,
+                    query.author == null ? "" : query.author,
+                    query.dateField,
+                    query.dateFrom,
+                    query.dateTo,
+                    search,
+                    query.sortMode
+            );
+        }
+        return trackDao.observeFilteredFts(
                 query.category,
                 query.favoritesOnly ? 1 : 0,
                 query.author == null ? "" : query.author,
                 query.dateField,
                 query.dateFrom,
                 query.dateTo,
-                AudioScanner.normalize(query.search == null ? "" : query.search),
+                ftsQuery,
                 query.sortMode
         );
     }

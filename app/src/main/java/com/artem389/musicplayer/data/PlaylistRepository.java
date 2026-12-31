@@ -81,4 +81,16 @@ public class PlaylistRepository {
             playlistDao.touch(playlistId, System.currentTimeMillis());
         });
     }
+
+    public void reorderTracks(long playlistId, List<Long> trackIds) {
+        if (trackIds == null || trackIds.isEmpty()) {
+            return;
+        }
+        executor.execute(() -> database.runInTransaction(() -> {
+            for (int i = 0; i < trackIds.size(); i++) {
+                playlistDao.updatePosition(playlistId, trackIds.get(i), i);
+            }
+            playlistDao.touch(playlistId, System.currentTimeMillis());
+        }));
+    }
 }

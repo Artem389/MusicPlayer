@@ -66,6 +66,14 @@ public class PlaylistsViewModel extends AndroidViewModel {
         playlistRepository.deletePlaylist(playlistId);
     }
 
+    public void renamePlaylist(long playlistId, String name) {
+        playlistRepository.renamePlaylist(playlistId, name);
+    }
+
+    public void reorderPlaylist(long playlistId, List<Long> trackIds) {
+        playlistRepository.reorderTracks(playlistId, trackIds);
+    }
+
     public void removeTrack(long playlistId, long trackId) {
         playlistRepository.removeTrack(playlistId, trackId);
     }

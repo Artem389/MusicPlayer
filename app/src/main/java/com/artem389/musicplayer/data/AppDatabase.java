@@ -9,8 +9,8 @@ import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 
 @Database(
-        entities = {Track.class, Playlist.class, PlaylistTrack.class, Lyrics.class},
-        version = 5,
+        entities = {Track.class, TrackFts.class, Playlist.class, PlaylistTrack.class, Lyrics.class},
+        version = 6,
         exportSchema = false
 )
 public abstract class AppDatabase extends RoomDatabase {
@@ -73,6 +73,34 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static final Migration MIGRATION_5_6 = new Migration(5, 6) {
+        @Override
+        public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `tracks_fts` " +
+                    "USING FTS4(`searchText` TEXT, tokenize=unicode61, content=`tracks`)");
+            database.execSQL("CREATE TRIGGER IF NOT EXISTS " +
+                    "room_fts_content_sync_tracks_fts_BEFORE_UPDATE " +
+                    "BEFORE UPDATE ON `tracks` BEGIN " +
+                    "DELETE FROM `tracks_fts` WHERE `docid`=OLD.`rowid`; END");
+            database.execSQL("CREATE TRIGGER IF NOT EXISTS " +
+                    "room_fts_content_sync_tracks_fts_BEFORE_DELETE " +
+                    "BEFORE DELETE ON `tracks` BEGIN " +
+                    "DELETE FROM `tracks_fts` WHERE `docid`=OLD.`rowid`; END");
+            database.execSQL("CREATE TRIGGER IF NOT EXISTS " +
+                    "room_fts_content_sync_tracks_fts_AFTER_UPDATE " +
+                    "AFTER UPDATE ON `tracks` BEGIN " +
+                    "INSERT INTO `tracks_fts`(`docid`, `searchText`) " +
+                    "VALUES (NEW.`rowid`, NEW.`searchText`); END");
+            database.execSQL("CREATE TRIGGER IF NOT EXISTS " +
+                    "room_fts_content_sync_tracks_fts_AFTER_INSERT " +
+                    "AFTER INSERT ON `tracks` BEGIN " +
+                    "INSERT INTO `tracks_fts`(`docid`, `searchText`) " +
+                    "VALUES (NEW.`rowid`, NEW.`searchText`); END");
+            database.execSQL("INSERT INTO `tracks_fts`(`docid`, `searchText`) " +
+                    "SELECT `id`, `searchText` FROM `tracks`");
+        }
+    };
+
     public abstract TrackDao trackDao();
 
     public abstract PlaylistDao playlistDao();
@@ -88,7 +116,13 @@ public abstract class AppDatabase extends RoomDatabase {
                                     AppDatabase.class,
                                     "music.db"
                             )
-                            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                            .addMigrations(
+                                    MIGRATION_1_2,
+                                    MIGRATION_2_3,
+                                    MIGRATION_3_4,
+                                    MIGRATION_4_5,
+                                    MIGRATION_5_6
+                            )
                             .build();
                 }
             }

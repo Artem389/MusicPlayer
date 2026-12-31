@@ -43,6 +43,34 @@ public interface TrackDao {
             int sortMode
     );
 
+    @Query("SELECT tracks.* FROM tracks " +
+            "INNER JOIN tracks_fts ON tracks.id = tracks_fts.rowid " +
+            "WHERE tracks.missing = 0 AND tracks.ignored = 0 AND tracks.category = :category " +
+            "AND (:favoritesOnly = 0 OR tracks.favorite = 1) " +
+            "AND (:author = '' OR tracks.artist = :author) " +
+            "AND (CASE WHEN :dateField = 0 THEN tracks.dateAdded ELSE tracks.dateModified END) >= :dateFrom " +
+            "AND (CASE WHEN :dateField = 0 THEN tracks.dateAdded ELSE tracks.dateModified END) <= :dateTo " +
+            "AND tracks_fts MATCH :ftsQuery " +
+            "ORDER BY CASE :sortMode " +
+            "WHEN 0 THEN tracks.sortGroup " +
+            "WHEN 1 THEN CASE tracks.sortGroup WHEN 2 THEN 0 WHEN 1 THEN 1 ELSE 2 END " +
+            "WHEN 2 THEN CASE tracks.sortGroup WHEN 1 THEN 0 WHEN 2 THEN 1 ELSE 2 END " +
+            "WHEN 3 THEN -tracks.dateAdded " +
+            "WHEN 4 THEN -tracks.dateModified " +
+            "WHEN 5 THEN tracks.dateAdded " +
+            "WHEN 6 THEN tracks.dateModified " +
+            "ELSE tracks.sortGroup END ASC, tracks.sortKey COLLATE NOCASE ASC")
+    LiveData<List<Track>> observeFilteredFts(
+            int category,
+            int favoritesOnly,
+            String author,
+            int dateField,
+            long dateFrom,
+            long dateTo,
+            String ftsQuery,
+            int sortMode
+    );
+
     @Query("SELECT DISTINCT artist FROM tracks " +
             "WHERE missing = 0 AND ignored = 0 AND artist != '' " +
             "AND artist != 'Неизвестный исполнитель' ORDER BY artist COLLATE NOCASE")
