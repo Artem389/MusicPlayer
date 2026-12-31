@@ -1,10 +1,19 @@
 package com.artem389.musicplayer.ui;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.DatePickerDialog;
+import android.app.PendingIntent;
+import android.app.RecoverableSecurityException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -14,6 +23,7 @@ import android.view.ViewGroup;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -36,6 +46,7 @@ import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.List;
 
 public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
@@ -53,6 +64,7 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private int lastTrackCount;
     private List<String> authors = new ArrayList<>();
     private List<Playlist> playlists = new ArrayList<>();
+    private Track pendingDeleteTrack;
     private static boolean permissionRequested;
 
     private final ActivityResultLauncher<String> audioPermissionLauncher =
@@ -63,6 +75,40 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                             viewModel.scan();
                         }
                         updateEmptyState();
+                    }
+            );
+
+    private final ActivityResultLauncher<IntentSenderRequest> deleteLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartIntentSenderForResult(),
+                    result -> {
+                        Track track = pendingDeleteTrack;
+                        pendingDeleteTrack = null;
+                        if (track == null) {
+                            return;
+                        }
+                        if (result.getResultCode() == Activity.RESULT_OK) {
+                            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                                deleteDirectly(track);
+                            } else {
+                                onTrackDeleted(track);
+                            }
+                        }
+                    }
+            );
+
+    private final ActivityResultLauncher<String> writePermissionLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.RequestPermission(),
+                    granted -> {
+                        Track track = pendingDeleteTrack;
+                        pendingDeleteTrack = null;
+                        if (granted && track != null) {
+                            deleteDirectly(track);
+                        } else if (!granted) {
+                            Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT)
+                                    .show();
+                        }
                     }
             );
 
@@ -452,15 +498,27 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         }
         actions.add(getString(R.string.add_to_playlist));
         categories.add(-1);
+        actions.add(getString(R.string.share));
+        categories.add(-2);
+        actions.add(getString(R.string.show_path));
+        categories.add(-3);
+        actions.add(getString(R.string.delete_track));
+        categories.add(-4);
 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(track.title)
                 .setItems(actions.toArray(new CharSequence[0]), (dialog, which) -> {
-                    int category = categories.get(which);
-                    if (category == -1) {
+                    int action = categories.get(which);
+                    if (action == -1) {
                         showAddToPlaylistDialog(track);
+                    } else if (action == -2) {
+                        shareTrack(track);
+                    } else if (action == -3) {
+                        showPath(track);
+                    } else if (action == -4) {
+                        confirmDeleteTrack(track);
                     } else {
-                        viewModel.moveToCategory(track, category);
+                        viewModel.moveToCategory(track, action);
                     }
                 })
                 .show();
@@ -488,6 +546,116 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                             .show();
                 })
                 .show();
+    }
+
+    private void shareTrack(Track track) {
+        Uri uri = Uri.parse(track.contentUri);
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(track.mimeType == null || track.mimeType.isEmpty()
+                ? "audio/*"
+                : track.mimeType);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.setClipData(ClipData.newRawUri("audio", uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(send, getString(R.string.share_audio)));
+    }
+
+    private void showPath(Track track) {
+        String path = (track.relativePath == null ? "" : track.relativePath) + track.displayName;
+        String message = path + "\n\n" + track.contentUri;
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.path_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.copy_path, (dialog, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) requireContext()
+                            .getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("path", path));
+                        Toast.makeText(requireContext(), R.string.path_copied, Toast.LENGTH_SHORT)
+                                .show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void confirmDeleteTrack(Track track) {
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.delete_track)
+                .setMessage(getString(R.string.delete_track_confirm, track.title))
+                .setPositiveButton(R.string.delete, (dialog, which) -> requestDelete(track))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void requestDelete(Track track) {
+        Uri uri = Uri.parse(track.contentUri);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                PendingIntent deleteRequest = MediaStore.createDeleteRequest(
+                        requireContext().getContentResolver(),
+                        Collections.singletonList(uri)
+                );
+                pendingDeleteTrack = track;
+                deleteLauncher.launch(
+                        new IntentSenderRequest.Builder(deleteRequest.getIntentSender()).build()
+                );
+            } catch (RuntimeException exception) {
+                Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT)
+                        .show();
+            }
+        } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            try {
+                int rows = requireContext().getContentResolver().delete(uri, null, null);
+                if (rows > 0) {
+                    onTrackDeleted(track);
+                } else {
+                    Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT)
+                            .show();
+                }
+            } catch (RecoverableSecurityException exception) {
+                pendingDeleteTrack = track;
+                deleteLauncher.launch(new IntentSenderRequest.Builder(
+                        exception.getUserAction().getActionIntent().getIntentSender()
+                ).build());
+            } catch (SecurityException exception) {
+                Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT)
+                        .show();
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(
+                    requireContext(),
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED) {
+                pendingDeleteTrack = track;
+                writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            } else {
+                deleteDirectly(track);
+            }
+        }
+    }
+
+    private void deleteDirectly(Track track) {
+        try {
+            int rows = requireContext().getContentResolver().delete(
+                    Uri.parse(track.contentUri),
+                    null,
+                    null
+            );
+            if (rows > 0) {
+                onTrackDeleted(track);
+            } else {
+                Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT)
+                        .show();
+            }
+        } catch (SecurityException exception) {
+            Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void onTrackDeleted(Track track) {
+        viewModel.deleteTrack(track.id);
+        Toast.makeText(requireContext(), R.string.deleted, Toast.LENGTH_SHORT).show();
     }
 
     @Override

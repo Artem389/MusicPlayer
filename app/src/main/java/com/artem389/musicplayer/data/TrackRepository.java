@@ -173,4 +173,8 @@ public class TrackRepository {
     public void setCategory(long trackId, int category) {
         executor.execute(() -> trackDao.setCategory(trackId, category));
     }
+
+    public void deleteTrack(long trackId) {
+        executor.execute(() -> trackDao.deleteById(trackId));
+    }
 }

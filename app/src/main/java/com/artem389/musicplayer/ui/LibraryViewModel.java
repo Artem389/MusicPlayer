@@ -141,4 +141,8 @@ public class LibraryViewModel extends AndroidViewModel {
     public void addToPlaylist(long playlistId, long trackId) {
         playlistRepository.addTrack(playlistId, trackId);
     }
+
+    public void deleteTrack(long trackId) {
+        repository.deleteTrack(trackId);
+    }
 }
