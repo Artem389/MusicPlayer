@@ -880,28 +880,8 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                 .setView(content);
         AlertDialog dialog = builder.create();
         dialog.show();
-        View metadataButton = content.findViewById(R.id.renameFromMetadata);
         View cancelButton = content.findViewById(R.id.renameCancel);
         View saveButton = content.findViewById(R.id.renameSave);
-        metadataButton.setOnClickListener(view -> {
-            String artist = textOf(metadata.artist);
-            String title = textOf(metadata.title);
-            String value;
-            if (!artist.isEmpty() && !title.isEmpty()) {
-                value = artist + " - " + title;
-            } else if (!title.isEmpty()) {
-                value = title;
-            } else {
-                value = artist;
-            }
-            if (value.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT)
-                        .show();
-                return;
-            }
-            nameInput.setText(value);
-            nameInput.setSelection(nameInput.getText().length());
-        });
         cancelButton.setOnClickListener(view -> dialog.dismiss());
         saveButton.setOnClickListener(view -> {
             String value = textOf(nameInput).replace('\n', ' ').replace('\r', ' ');

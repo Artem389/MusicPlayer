@@ -114,7 +114,6 @@
     <string name="rename_file_section">Переименование файла</string>
     <string name="rename_preview">Полное имя: %1$s</string>
     <string name="rename_metadata_section">Метаданные</string>
-    <string name="rename_by_metadata">По метаданным</string>
     <string name="metadata_saved">Метаданные сохранены</string>
     <string name="metadata_failed">Не удалось изменить метаданные</string>
     <string name="metadata_saving">Сохранение метаданных…</string>
