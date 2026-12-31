@@ -150,6 +150,10 @@ public class BackupManager {
             item.put("dateAdded", track.dateAdded);
             item.put("dateModified", track.dateModified);
             item.put("size", track.size);
+            item.put("playCount", track.playCount);
+            item.put("skipCount", track.skipCount);
+            item.put("lastPlayedAt", track.lastPlayedAt);
+            item.put("lastSkippedAt", track.lastSkippedAt);
             tracksJson.put(item);
 
             progress++;
@@ -215,7 +219,8 @@ public class BackupManager {
                 "Резервная копия MusicPlayer.\n\n"
                         + "music/ — аудиофайлы.\n"
                         + "lyrics/ — тексты, если они уже сохранены.\n"
-                        + "backup.json — настройки, избранное, категории и плейлисты.\n\n"
+                        + "backup.json — настройки, избранное, категории, плейлисты "
+                        + "и история прослушиваний.\n\n"
                         + "Импорт: MusicPlayer -> Настройки -> Импорт из копии, "
                         + "затем выбрать эту папку.\n"
         );
@@ -355,6 +360,10 @@ public class BackupManager {
                 track.favorite = item.optBoolean("favorite", false);
                 track.category = item.optInt("category", Track.CATEGORY_MUSIC);
                 track.categoryManual = item.optBoolean("categoryManual", false);
+                track.playCount = item.optInt("playCount", track.playCount);
+                track.skipCount = item.optInt("skipCount", track.skipCount);
+                track.lastPlayedAt = item.optLong("lastPlayedAt", track.lastPlayedAt);
+                track.lastSkippedAt = item.optLong("lastSkippedAt", track.lastSkippedAt);
                 trackDao.update(track);
                 importedTracks.put(backupPath, track);
             }

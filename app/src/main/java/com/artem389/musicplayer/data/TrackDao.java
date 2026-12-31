@@ -58,6 +58,16 @@ public interface TrackDao {
     @Query("SELECT * FROM tracks")
     List<Track> getAllSync();
 
+    @Query("SELECT * FROM tracks WHERE missing = 0 AND ignored = 0 AND category = :category " +
+            "ORDER BY id ASC")
+    List<Track> getByCategorySync(int category);
+
+    @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :time WHERE id = :id")
+    void recordPlay(long id, long time);
+
+    @Query("UPDATE tracks SET skipCount = skipCount + 1, lastSkippedAt = :time WHERE id = :id")
+    void recordSkip(long id, long time);
+
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
     Track getById(long id);
 

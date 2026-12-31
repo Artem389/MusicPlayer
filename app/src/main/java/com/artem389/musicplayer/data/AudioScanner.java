@@ -57,6 +57,9 @@ public class AudioScanner {
             String dataColumn = MediaStore.MediaColumns.DATA;
             columns.add(dataColumn);
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            columns.add(MediaStore.MediaColumns.GENRE);
+        }
 
         String[] projection = columns.toArray(new String[0]);
         ContentResolver resolver = context.getContentResolver();
@@ -107,6 +110,11 @@ public class AudioScanner {
                 boolean albumFallback = rawAlbum == null || rawAlbum.trim().isEmpty();
                 String album = albumFallback ? "" : rawAlbum;
 
+                String genre = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    genre = getString(cursor, MediaStore.MediaColumns.GENRE);
+                }
+
                 long duration = getLong(cursor, MediaStore.Audio.Media.DURATION, 0L);
                 long dateAddedSeconds = getLong(cursor, MediaStore.Audio.Media.DATE_ADDED, 0L);
                 long dateModifiedSeconds = getLong(cursor, MediaStore.Audio.Media.DATE_MODIFIED, 0L);
@@ -151,6 +159,10 @@ public class AudioScanner {
                     if (albumFallback && tags.album != null && !tags.album.trim().isEmpty()) {
                         album = tags.album.trim();
                     }
+                    if ((genre == null || genre.trim().isEmpty())
+                            && tags.genre != null && !tags.genre.trim().isEmpty()) {
+                        genre = tags.genre.trim();
+                    }
                 }
 
                 int category = MediaClassifier.classify(
@@ -172,6 +184,7 @@ public class AudioScanner {
                 track.title = title;
                 track.artist = artist;
                 track.album = album;
+                track.genre = genre == null ? "" : genre.trim();
                 track.duration = duration;
                 track.dateAdded = dateAddedSeconds * 1000L;
                 track.dateModified = dateModifiedSeconds * 1000L;
@@ -207,6 +220,7 @@ public class AudioScanner {
             tags.title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
             tags.artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
             tags.album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM);
+            tags.genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE);
         } catch (RuntimeException exception) {
             Log.w("AudioScanner", "Embedded tags unavailable for " + contentUri, exception);
         } finally {
@@ -223,6 +237,7 @@ public class AudioScanner {
         String title;
         String artist;
         String album;
+        String genre;
     }
 
     private static String getString(Cursor cursor, String column) {

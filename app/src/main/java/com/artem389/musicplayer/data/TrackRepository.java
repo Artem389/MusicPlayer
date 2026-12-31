@@ -19,6 +19,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class TrackRepository {
     private static final long SCAN_DEBOUNCE_MS = 1500L;
 
+    public interface WaveCallback {
+        void onWaveCandidates(List<Track> tracks);
+    }
+
     private final AppDatabase database;
     private final TrackDao trackDao;
     private final AudioScanner audioScanner;
@@ -138,6 +142,10 @@ public class TrackRepository {
             trackWithUserState.categoryManual = track.categoryManual;
             trackWithUserState.missing = true;
             trackWithUserState.ignored = track.ignored;
+            trackWithUserState.playCount = track.playCount;
+            trackWithUserState.skipCount = track.skipCount;
+            trackWithUserState.lastPlayedAt = track.lastPlayedAt;
+            trackWithUserState.lastSkippedAt = track.lastSkippedAt;
             existingByKey.put(key(track.volumeName, track.mediaId), trackWithUserState);
         }
 
@@ -155,6 +163,14 @@ public class TrackRepository {
                 replacement.category = existing.categoryManual ? existing.category : scannedTrack.category;
                 replacement.missing = false;
                 replacement.ignored = false;
+                replacement.playCount = existing.playCount;
+                replacement.skipCount = existing.skipCount;
+                replacement.lastPlayedAt = existing.lastPlayedAt;
+                replacement.lastSkippedAt = existing.lastSkippedAt;
+                if ((replacement.genre == null || replacement.genre.trim().isEmpty())
+                        && existing.genre != null && !existing.genre.trim().isEmpty()) {
+                    replacement.genre = existing.genre;
+                }
                 existingByKey.put(key, replacement);
             }
         }
@@ -176,6 +192,7 @@ public class TrackRepository {
         target.title = source.title;
         target.artist = source.artist;
         target.album = source.album;
+        target.genre = source.genre;
         target.duration = source.duration;
         target.dateAdded = source.dateAdded;
         target.dateModified = source.dateModified;
@@ -203,5 +220,19 @@ public class TrackRepository {
 
     public void deleteTrack(long trackId) {
         executor.execute(() -> trackDao.deleteById(trackId));
+    }
+
+    public void loadWaveCandidates(WaveCallback callback) {
+        executor.execute(() -> callback.onWaveCandidates(
+                trackDao.getByCategorySync(Track.CATEGORY_MUSIC)
+        ));
+    }
+
+    public void recordPlay(long trackId) {
+        executor.execute(() -> trackDao.recordPlay(trackId, System.currentTimeMillis()));
+    }
+
+    public void recordSkip(long trackId) {
+        executor.execute(() -> trackDao.recordSkip(trackId, System.currentTimeMillis()));
     }
 }

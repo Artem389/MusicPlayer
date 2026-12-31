@@ -36,6 +36,9 @@
     <string name="no_track">Трек не выбран</string>
     <string name="version_format">Версия %1$s</string>
     <string name="search_hint">Поиск</string>
+    <string name="wave">Волна</string>
+    <string name="wave_started">Волна запущена</string>
+    <string name="wave_empty">Нет треков для Волны</string>
     <string name="filter">Фильтры</string>
     <string name="filter_favorites">Только избранные</string>
     <string name="filter_sort">Сортировка</string>

@@ -1,5 +1,6 @@
 package com.artem389.musicplayer.data;
 
+import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.Index;
 import androidx.room.PrimaryKey;
@@ -42,4 +43,14 @@ public class Track {
     public int sortGroup;
     public String sortKey;
     public String searchText;
+
+    public String genre;
+    @ColumnInfo(defaultValue = "0")
+    public int playCount;
+    @ColumnInfo(defaultValue = "0")
+    public int skipCount;
+    @ColumnInfo(defaultValue = "0")
+    public long lastPlayedAt;
+    @ColumnInfo(defaultValue = "0")
+    public long lastSkippedAt;
 }

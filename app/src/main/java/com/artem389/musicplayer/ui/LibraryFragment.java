@@ -229,6 +229,16 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                 return true;
             });
         }
+
+        MenuItem waveItem = menu.findItem(R.id.action_wave);
+        if (waveItem != null) {
+            waveItem.setOnMenuItemClickListener(item -> {
+                if (requireActivity() instanceof MainActivity) {
+                    ((MainActivity) requireActivity()).startWave();
+                }
+                return true;
+            });
+        }
     }
 
     private void showFilterMenu() {

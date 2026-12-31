@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -20,7 +21,9 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.Track;
+import com.artem389.musicplayer.data.TrackRepository;
 import com.artem389.musicplayer.data.UpdateManager;
+import com.artem389.musicplayer.data.WaveGenerator;
 import com.artem389.musicplayer.databinding.ActivityMainBinding;
 import com.artem389.musicplayer.playback.PlaybackHelper;
 import com.artem389.musicplayer.playback.PlaybackService;
@@ -32,6 +35,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
@@ -47,8 +51,11 @@ public class MainActivity extends AppCompatActivity {
     private ListenableFuture<MediaController> controllerFuture;
     private List<Track> pendingTracks;
     private int pendingPosition = RecyclerView.NO_POSITION;
+    private boolean pendingWave;
+    private int playRequestToken;
     private Runnable pendingAfterNotification;
     private String currentFragmentTag;
+    private TrackRepository trackRepository;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
     private final Runnable progressRunnable = new Runnable() {
@@ -76,6 +83,7 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        trackRepository = ((MusicPlayerApp) getApplication()).getTrackRepository();
 
         binding.bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
@@ -184,13 +192,49 @@ public class MainActivity extends AppCompatActivity {
         if (tracks == null || tracks.isEmpty() || position < 0 || position >= tracks.size()) {
             return;
         }
+        final int token = ++playRequestToken;
         List<Track> copy = new ArrayList<>(tracks);
         ensureNotificationPermission(() -> {
+            if (token != playRequestToken) {
+                return;
+            }
             pendingTracks = copy;
             pendingPosition = position;
+            pendingWave = false;
             if (controller != null) {
                 playPending();
             }
+        });
+    }
+
+    public void startWave() {
+        if (trackRepository == null) {
+            return;
+        }
+        final int token = ++playRequestToken;
+        ensureNotificationPermission(() -> {
+            if (token != playRequestToken) {
+                return;
+            }
+            trackRepository.loadWaveCandidates(candidates -> {
+                final List<Track> wave = WaveGenerator.generate(candidates, null, new Random());
+                runOnUiThread(() -> {
+                    if (token != playRequestToken || isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (wave.isEmpty()) {
+                        Toast.makeText(this, R.string.wave_empty, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    pendingTracks = wave;
+                    pendingPosition = 0;
+                    pendingWave = true;
+                    Toast.makeText(this, R.string.wave_started, Toast.LENGTH_SHORT).show();
+                    if (controller != null) {
+                        playPending();
+                    }
+                });
+            });
         });
     }
 
@@ -213,11 +257,16 @@ public class MainActivity extends AppCompatActivity {
         if (position < 0 || position >= pendingTracks.size()) {
             position = 0;
         }
-        controller.setMediaItems(PlaybackHelper.toMediaItems(pendingTracks), position, 0L);
+        controller.setMediaItems(
+                PlaybackHelper.toMediaItems(pendingTracks, pendingWave),
+                position,
+                0L
+        );
         controller.prepare();
         controller.play();
         pendingTracks = null;
         pendingPosition = RecyclerView.NO_POSITION;
+        pendingWave = false;
         updateMiniPlayer();
     }
 
