@@ -18,13 +18,16 @@ import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.Track;
+import com.artem389.musicplayer.data.UpdateManager;
 import com.artem389.musicplayer.databinding.ActivityMainBinding;
 import com.artem389.musicplayer.playback.PlaybackHelper;
 import com.artem389.musicplayer.playback.PlaybackService;
 import com.artem389.musicplayer.ui.LibraryFragment;
 import com.artem389.musicplayer.ui.PlaylistsFragment;
 import com.artem389.musicplayer.ui.SettingsFragment;
+import com.artem389.musicplayer.ui.UpdateFlow;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.util.ArrayList;
@@ -97,6 +100,22 @@ public class MainActivity extends AppCompatActivity {
         }
 
         connectController();
+        checkForUpdatesOnStart();
+    }
+
+    private void checkForUpdatesOnStart() {
+        SettingsRepository settings = ((MusicPlayerApp) getApplication())
+                .getSettingsRepository();
+        new UpdateManager(this).checkForUpdate((update, error) -> {
+            if (update == null || isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (update.version.equals(settings.getLastNotifiedUpdate())) {
+                return;
+            }
+            settings.setLastNotifiedUpdate(update.version);
+            UpdateFlow.show(this, update);
+        });
     }
 
     private void connectController() {

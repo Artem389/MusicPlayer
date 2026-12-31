@@ -25,6 +25,7 @@ import com.artem389.musicplayer.MusicPlayerApp;
 import com.artem389.musicplayer.R;
 import com.artem389.musicplayer.data.BackupManager;
 import com.artem389.musicplayer.data.SettingsRepository;
+import com.artem389.musicplayer.data.UpdateManager;
 import com.artem389.musicplayer.databinding.FragmentSettingsBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -35,6 +36,7 @@ public class SettingsFragment extends Fragment {
     private FragmentSettingsBinding binding;
     private SettingsRepository settingsRepository;
     private BackupManager backupManager;
+    private UpdateManager updateManager;
     private AlertDialog progressDialog;
     private TextView progressMessage;
     private LinearProgressIndicator progressBar;
@@ -78,12 +80,14 @@ public class SettingsFragment extends Fragment {
         MusicPlayerApp app = (MusicPlayerApp) requireActivity().getApplication();
         settingsRepository = app.getSettingsRepository();
         backupManager = app.getBackupManager();
+        updateManager = new UpdateManager(requireContext());
         binding.ignoredExtensions.setText(settingsRepository.getIgnoredExtensionsCsv());
         binding.versionText.setText(getString(R.string.version_format, BuildConfig.VERSION_NAME));
         setupNotificationTimeout();
 
         binding.exportButton.setOnClickListener(v -> exportTreeLauncher.launch(null));
         binding.importButton.setOnClickListener(v -> importTreeLauncher.launch(null));
+        binding.checkUpdatesButton.setOnClickListener(v -> checkForUpdates());
 
         binding.saveButton.setOnClickListener(v -> {
             String raw = binding.ignoredExtensions.getText() == null
@@ -126,6 +130,29 @@ public class SettingsFragment extends Fragment {
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
+        });
+    }
+
+    private void checkForUpdates() {
+        Toast.makeText(requireContext(), R.string.update_checking, Toast.LENGTH_SHORT).show();
+        updateManager.checkForUpdate((update, error) -> {
+            if (!isAdded() || binding == null) {
+                return;
+            }
+            if (error != null) {
+                new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.update_error)
+                        .setMessage(error)
+                        .setPositiveButton(R.string.update_close, null)
+                        .show();
+                return;
+            }
+            if (update == null) {
+                Toast.makeText(requireContext(), R.string.update_not_found, Toast.LENGTH_SHORT)
+                        .show();
+                return;
+            }
+            UpdateFlow.show(requireActivity(), update);
         });
     }
 

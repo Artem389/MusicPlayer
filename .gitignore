@@ -12,5 +12,8 @@ local.properties
 testdata/
 *.jks
 *.keystore
+keystore.properties
 *.log
 HANDOFF.md
+window.xml
+ui-dump*.xml

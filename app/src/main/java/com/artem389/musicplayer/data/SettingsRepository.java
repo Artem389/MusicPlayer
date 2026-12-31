@@ -12,6 +12,7 @@ public class SettingsRepository {
     private static final String PREFS = "music_player_settings";
     private static final String KEY_IGNORED_EXTENSIONS = "ignored_extensions";
     private static final String KEY_NOTIFICATION_TIMEOUT = "notification_timeout_minutes";
+    private static final String KEY_LAST_NOTIFIED_UPDATE = "last_notified_update";
 
     private final SharedPreferences preferences;
 
@@ -59,5 +60,15 @@ public class SettingsRepository {
 
     public void setNotificationTimeoutMinutes(int minutes) {
         preferences.edit().putInt(KEY_NOTIFICATION_TIMEOUT, Math.max(0, minutes)).apply();
+    }
+
+    public String getLastNotifiedUpdate() {
+        String value = preferences.getString(KEY_LAST_NOTIFIED_UPDATE, "");
+        return value == null ? "" : value;
+    }
+
+    public void setLastNotifiedUpdate(String version) {
+        preferences.edit().putString(KEY_LAST_NOTIFIED_UPDATE, version == null ? "" : version)
+                .apply();
     }
 }
