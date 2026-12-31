@@ -3,6 +3,7 @@ package com.artem389.musicplayer;
 import android.app.Application;
 
 import com.artem389.musicplayer.data.BackupManager;
+import com.artem389.musicplayer.data.LyricsRepository;
 import com.artem389.musicplayer.data.PlaylistRepository;
 import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.TrackRepository;
@@ -12,6 +13,7 @@ public class MusicPlayerApp extends Application {
     private PlaylistRepository playlistRepository;
     private SettingsRepository settingsRepository;
     private BackupManager backupManager;
+    private LyricsRepository lyricsRepository;
 
     @Override
     public void onCreate() {
@@ -20,6 +22,7 @@ public class MusicPlayerApp extends Application {
         playlistRepository = new PlaylistRepository(this);
         settingsRepository = new SettingsRepository(this);
         backupManager = new BackupManager(this);
+        lyricsRepository = new LyricsRepository(this);
     }
 
     public TrackRepository getTrackRepository() {
@@ -36,5 +39,9 @@ public class MusicPlayerApp extends Application {
 
     public BackupManager getBackupManager() {
         return backupManager;
+    }
+
+    public LyricsRepository getLyricsRepository() {
+        return lyricsRepository;
     }
 }

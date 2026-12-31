@@ -1,11 +1,13 @@
 package com.artem389.musicplayer;
 
 import android.content.ComponentName;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.SeekBar;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -48,6 +50,7 @@ public class FullPlayerActivity extends AppCompatActivity {
 
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.playPause.setOnClickListener(v -> togglePlayback());
+        binding.lyricsButton.setOnClickListener(v -> openLyrics());
         binding.previous.setOnClickListener(v -> {
             if (controller != null) {
                 controller.seekToPreviousMediaItem();
@@ -193,6 +196,37 @@ public class FullPlayerActivity extends AppCompatActivity {
             binding.totalTime.setText(formatTime(duration));
         }
         binding.currentTime.setText(formatTime(position));
+    }
+
+    private void openLyrics() {
+        if (controller == null) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        MediaItem item = controller.getCurrentMediaItem();
+        if (item == null) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long trackId;
+        try {
+            trackId = Long.parseLong(item.mediaId);
+        } catch (NumberFormatException exception) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        MediaMetadata metadata = item.mediaMetadata;
+        Intent intent = new Intent(this, LyricsActivity.class);
+        intent.putExtra(LyricsActivity.EXTRA_TRACK_ID, trackId);
+        intent.putExtra(
+                LyricsActivity.EXTRA_TITLE,
+                metadata.title == null ? "" : metadata.title.toString()
+        );
+        intent.putExtra(
+                LyricsActivity.EXTRA_ARTIST,
+                metadata.artist == null ? "" : metadata.artist.toString()
+        );
+        startActivity(intent);
     }
 
     private void togglePlayback() {

@@ -53,6 +53,7 @@ public class BackupManager {
     private final SettingsRepository settingsRepository;
     private final TrackDao trackDao;
     private final PlaylistDao playlistDao;
+    private final LyricsDao lyricsDao;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -64,6 +65,7 @@ public class BackupManager {
         AppDatabase database = AppDatabase.getInstance(this.context);
         trackDao = database.trackDao();
         playlistDao = database.playlistDao();
+        lyricsDao = database.lyricsDao();
     }
 
     public void exportBackup(Uri treeUri, Listener listener) {
@@ -180,6 +182,22 @@ public class BackupManager {
         settings.put("notificationTimeoutMinutes",
                 settingsRepository.getNotificationTimeoutMinutes());
 
+        JSONArray lyricsJson = new JSONArray();
+        for (Lyrics lyrics : lyricsDao.getAllSync()) {
+            String backupPath = backupPathByTrackId.get(lyrics.trackId);
+            if (backupPath == null) {
+                continue;
+            }
+            JSONObject item = new JSONObject();
+            item.put("backupPath", backupPath);
+            item.put("source", lyrics.source);
+            item.put("plainText", lyrics.plainText);
+            item.put("syncedText", lyrics.syncedText);
+            item.put("lrclibId", lyrics.lrclibId);
+            item.put("updatedAt", lyrics.updatedAt);
+            lyricsJson.put(item);
+        }
+
         JSONObject root = new JSONObject();
         root.put("version", BACKUP_VERSION);
         root.put("appVersion", BuildConfig.VERSION_NAME);
@@ -187,7 +205,7 @@ public class BackupManager {
         root.put("settings", settings);
         root.put("tracks", tracksJson);
         root.put("playlists", playlistsJson);
-        root.put("lyrics", new JSONArray());
+        root.put("lyrics", lyricsJson);
 
         writeText(backupRoot, "backup.json", "application/json", root.toString(2));
         writeText(
@@ -343,6 +361,28 @@ public class BackupManager {
                     playlistDao.insertTrack(playlistTrack);
                 }
                 playlistDao.touch(playlist.id, System.currentTimeMillis());
+            }
+        }
+
+        JSONArray lyricsJson = rootJson.optJSONArray("lyrics");
+        if (lyricsJson != null) {
+            for (int i = 0; i < lyricsJson.length(); i++) {
+                JSONObject item = lyricsJson.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                Track track = importedTracks.get(item.optString("backupPath"));
+                if (track == null) {
+                    continue;
+                }
+                Lyrics lyrics = new Lyrics();
+                lyrics.trackId = track.id;
+                lyrics.source = item.optString("source", "lrclib");
+                lyrics.plainText = item.optString("plainText", "");
+                lyrics.syncedText = item.optString("syncedText", "");
+                lyrics.lrclibId = item.optLong("lrclibId", 0L);
+                lyrics.updatedAt = item.optLong("updatedAt", System.currentTimeMillis());
+                lyricsDao.upsert(lyrics);
             }
         }
         progress = total;
