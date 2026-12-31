@@ -1,5 +1,7 @@
 # MusicPlayer
 
+![Android CI](https://github.com/Artem389/MusicPlayer/actions/workflows/android.yml/badge.svg)
+
 Локальный музыкальный плеер для Android на Java и XML-разметке. Приложение ещё в разработке: основной каркас библиотеки и воспроизведения уже работает, часть функций из плана пока не реализована.
 
 ## Что уже есть
