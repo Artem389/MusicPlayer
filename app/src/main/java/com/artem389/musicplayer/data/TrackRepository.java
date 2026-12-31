@@ -1,0 +1,176 @@
+package com.artem389.musicplayer.data;
+
+import android.content.Context;
+import android.os.SystemClock;
+import android.util.Log;
+
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public class TrackRepository {
+    private static final long SCAN_DEBOUNCE_MS = 1500L;
+
+    private final AppDatabase database;
+    private final TrackDao trackDao;
+    private final AudioScanner audioScanner;
+    private final SettingsRepository settingsRepository;
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean scanning = new AtomicBoolean(false);
+    private final MutableLiveData<Boolean> scanningLiveData = new MutableLiveData<>(false);
+    private volatile long lastScanAt;
+
+    public TrackRepository(Context context) {
+        Context appContext = context.getApplicationContext();
+        database = AppDatabase.getInstance(appContext);
+        trackDao = database.trackDao();
+        audioScanner = new AudioScanner(appContext);
+        settingsRepository = new SettingsRepository(appContext);
+    }
+
+    public LiveData<List<Track>> observeByCategory(int category) {
+        return trackDao.observeByCategory(category);
+    }
+
+    public LiveData<List<Track>> observeFiltered(LibraryQuery query) {
+        return trackDao.observeFiltered(
+                query.category,
+                query.favoritesOnly ? 1 : 0,
+                query.author == null ? "" : query.author,
+                query.dateField,
+                query.dateFrom,
+                query.dateTo,
+                AudioScanner.normalize(query.search == null ? "" : query.search),
+                query.sortMode
+        );
+    }
+
+    public LiveData<List<String>> observeAuthors() {
+        return trackDao.observeAuthors();
+    }
+
+    public LiveData<Integer> observeCount(int category) {
+        return trackDao.observeCount(category);
+    }
+
+    public LiveData<Integer> observeTotal() {
+        return trackDao.observeTotal();
+    }
+
+    public LiveData<Boolean> observeScanning() {
+        return scanningLiveData;
+    }
+
+    public void scan() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastScanAt < SCAN_DEBOUNCE_MS) {
+            return;
+        }
+        if (!scanning.compareAndSet(false, true)) {
+            return;
+        }
+        lastScanAt = now;
+        scanningLiveData.postValue(true);
+        executor.execute(() -> {
+            try {
+                Set<String> ignoredExtensions = settingsRepository.getIgnoredExtensions();
+                List<Track> scanned = audioScanner.scan(ignoredExtensions);
+                if (scanned == null) {
+                    return;
+                }
+                Log.d("TrackRepository", "Applying scan, tracks=" + scanned.size());
+                applyScan(scanned, ignoredExtensions);
+            } finally {
+                scanning.set(false);
+                scanningLiveData.postValue(false);
+            }
+        });
+    }
+
+    private void applyScan(List<Track> scanned, Set<String> ignoredExtensions) {
+        List<Track> existingTracks = trackDao.getAllSync();
+        Map<String, Track> existingByKey = new LinkedHashMap<>();
+        for (Track track : existingTracks) {
+            track.missing = true;
+            String extension = AudioScanner.extensionOfFile(track.displayName);
+            track.ignored = extension != null && ignoredExtensions.contains(extension);
+
+            Track trackWithUserState = new Track();
+            copyMetadata(track, trackWithUserState);
+            trackWithUserState.id = track.id;
+            trackWithUserState.favorite = track.favorite;
+            trackWithUserState.category = track.category;
+            trackWithUserState.categoryManual = track.categoryManual;
+            trackWithUserState.missing = true;
+            trackWithUserState.ignored = track.ignored;
+            existingByKey.put(key(track.volumeName, track.mediaId), trackWithUserState);
+        }
+
+        List<Track> newTracks = new ArrayList<>();
+        for (Track scannedTrack : scanned) {
+            String key = key(scannedTrack.volumeName, scannedTrack.mediaId);
+            Track existing = existingByKey.get(key);
+            if (existing == null) {
+                newTracks.add(scannedTrack);
+            } else {
+                Track replacement = scannedTrack;
+                replacement.id = existing.id;
+                replacement.favorite = existing.favorite;
+                replacement.categoryManual = existing.categoryManual;
+                replacement.category = existing.categoryManual ? existing.category : scannedTrack.category;
+                replacement.missing = false;
+                replacement.ignored = false;
+                existingByKey.put(key, replacement);
+            }
+        }
+
+        database.runInTransaction(() -> {
+            if (!existingByKey.isEmpty()) {
+                trackDao.updateAll(new ArrayList<>(existingByKey.values()));
+            }
+            for (Track track : newTracks) {
+                trackDao.insert(track);
+            }
+        });
+    }
+
+    private static void copyMetadata(Track source, Track target) {
+        target.mediaId = source.mediaId;
+        target.volumeName = source.volumeName;
+        target.contentUri = source.contentUri;
+        target.title = source.title;
+        target.artist = source.artist;
+        target.album = source.album;
+        target.duration = source.duration;
+        target.dateAdded = source.dateAdded;
+        target.dateModified = source.dateModified;
+        target.size = source.size;
+        target.relativePath = source.relativePath;
+        target.displayName = source.displayName;
+        target.mimeType = source.mimeType;
+        target.category = source.category;
+        target.sortGroup = source.sortGroup;
+        target.sortKey = source.sortKey;
+        target.searchText = source.searchText;
+    }
+
+    private static String key(String volumeName, long mediaId) {
+        return (volumeName == null ? "" : volumeName) + ":" + mediaId;
+    }
+
+    public void setFavorite(long trackId, boolean favorite) {
+        executor.execute(() -> trackDao.setFavorite(trackId, favorite));
+    }
+
+    public void setCategory(long trackId, int category) {
+        executor.execute(() -> trackDao.setCategory(trackId, category));
+    }
+}

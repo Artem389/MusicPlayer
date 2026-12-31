@@ -1,0 +1,237 @@
+package com.artem389.musicplayer;
+
+import android.content.ComponentName;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.widget.SeekBar;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+
+import com.artem389.musicplayer.data.CoverLoader;
+import com.artem389.musicplayer.databinding.ActivityFullPlayerBinding;
+import com.artem389.musicplayer.playback.PlaybackService;
+import com.google.common.util.concurrent.ListenableFuture;
+
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.Player;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
+
+public class FullPlayerActivity extends AppCompatActivity {
+    private static final String TAG = "FullPlayerActivity";
+
+    private ActivityFullPlayerBinding binding;
+    private MediaController controller;
+    private ListenableFuture<MediaController> controllerFuture;
+    private boolean seeking;
+
+    private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private final Runnable progressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updateProgress();
+            progressHandler.postDelayed(this, 500L);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        binding = ActivityFullPlayerBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+
+        binding.toolbar.setNavigationOnClickListener(v -> finish());
+        binding.playPause.setOnClickListener(v -> togglePlayback());
+        binding.previous.setOnClickListener(v -> {
+            if (controller != null) {
+                controller.seekToPreviousMediaItem();
+            }
+        });
+        binding.next.setOnClickListener(v -> {
+            if (controller != null) {
+                controller.seekToNextMediaItem();
+            }
+        });
+        binding.seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    binding.currentTime.setText(formatTime(progress));
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+                seeking = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                seeking = false;
+                if (controller != null) {
+                    controller.seekTo(seekBar.getProgress());
+                }
+            }
+        });
+
+        connectController();
+    }
+
+    private void connectController() {
+        SessionToken sessionToken = new SessionToken(
+                this,
+                new ComponentName(this, PlaybackService.class)
+        );
+        controllerFuture = new MediaController.Builder(this, sessionToken).buildAsync();
+        controllerFuture.addListener(() -> {
+            if (isDestroyed()) {
+                return;
+            }
+            try {
+                controller = controllerFuture.get();
+                controller.addListener(playerListener);
+                updateUi();
+            } catch (Exception exception) {
+                Log.e(TAG, "MediaController connection failed", exception);
+            }
+        }, ContextCompat.getMainExecutor(this));
+    }
+
+    private final Player.Listener playerListener = new Player.Listener() {
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            updateUi();
+        }
+
+        @Override
+        public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+            updateUi();
+        }
+
+        @Override
+        public void onPlaybackStateChanged(int playbackState) {
+            updateUi();
+        }
+    };
+
+    private void updateUi() {
+        if (binding == null) {
+            return;
+        }
+        if (controller == null) {
+            return;
+        }
+
+        MediaItem item = controller.getCurrentMediaItem();
+        if (item == null) {
+            binding.title.setText(R.string.no_track);
+            binding.artist.setText("");
+            binding.playPause.setImageResource(R.drawable.ic_play);
+            return;
+        }
+
+        MediaMetadata metadata = item.mediaMetadata;
+        binding.title.setText(metadata.title == null ? getString(R.string.playing) : metadata.title);
+        binding.artist.setText(metadata.artist == null ? "" : metadata.artist);
+        binding.playPause.setImageResource(
+                controller.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play
+        );
+        binding.playPause.setContentDescription(
+                getString(controller.isPlaying() ? R.string.pause : R.string.play)
+        );
+
+        if (item.localConfiguration != null && item.localConfiguration.uri != null) {
+            CoverLoader.get(this).load(
+                    item.localConfiguration.uri.toString(),
+                    binding.cover
+            );
+        }
+
+        long duration = controller.getDuration();
+        if (duration > 0 && duration != C.TIME_UNSET) {
+            binding.seekBar.setMax((int) Math.min(duration, Integer.MAX_VALUE));
+            binding.totalTime.setText(formatTime(duration));
+        } else {
+            binding.seekBar.setMax(1);
+            binding.totalTime.setText("--:--");
+        }
+        updateProgress();
+    }
+
+    private void updateProgress() {
+        if (binding == null || controller == null) {
+            return;
+        }
+        MediaItem item = controller.getCurrentMediaItem();
+        if (item == null) {
+            return;
+        }
+        long duration = controller.getDuration();
+        long position = controller.getCurrentPosition();
+        if (duration > 0 && duration != C.TIME_UNSET) {
+            binding.seekBar.setMax((int) Math.min(duration, Integer.MAX_VALUE));
+            if (!seeking) {
+                binding.seekBar.setProgress((int) Math.max(0, Math.min(position, duration)));
+            }
+            binding.totalTime.setText(formatTime(duration));
+        }
+        binding.currentTime.setText(formatTime(position));
+    }
+
+    private void togglePlayback() {
+        if (controller == null) {
+            return;
+        }
+        if (controller.isPlaying()) {
+            controller.pause();
+        } else {
+            if (controller.getPlaybackState() == Player.STATE_IDLE) {
+                controller.prepare();
+            }
+            controller.play();
+        }
+    }
+
+    private static String formatTime(long millis) {
+        if (millis < 0) {
+            millis = 0;
+        }
+        long totalSeconds = millis / 1000L;
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        progressHandler.removeCallbacks(progressRunnable);
+        progressHandler.post(progressRunnable);
+        updateUi();
+    }
+
+    @Override
+    protected void onStop() {
+        progressHandler.removeCallbacks(progressRunnable);
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        progressHandler.removeCallbacksAndMessages(null);
+        if (controller != null) {
+            controller.removeListener(playerListener);
+            controller.release();
+            controller = null;
+        } else if (controllerFuture != null) {
+            MediaController.releaseFuture(controllerFuture);
+        }
+        super.onDestroy();
+    }
+}
