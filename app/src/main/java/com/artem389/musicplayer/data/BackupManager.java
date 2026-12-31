@@ -183,6 +183,7 @@ public class BackupManager {
             ignored.put(extension);
         }
         settings.put("ignoredExtensions", ignored);
+        settings.put("moveToOtherPattern", settingsRepository.getMoveToOtherPattern());
         settings.put("notificationTimeoutMinutes",
                 settingsRepository.getNotificationTimeoutMinutes());
 
@@ -263,6 +264,11 @@ public class BackupManager {
                     csv.append(ignored.optString(i));
                 }
                 settingsRepository.setIgnoredExtensions(csv.toString());
+            }
+            if (settingsJson.has("moveToOtherPattern")) {
+                settingsRepository.setMoveToOtherPattern(
+                        settingsJson.optString("moveToOtherPattern", "")
+                );
             }
             settingsRepository.setNotificationTimeoutMinutes(
                     settingsJson.optInt("notificationTimeoutMinutes", 0)

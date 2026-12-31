@@ -12,6 +12,7 @@ import com.artem389.musicplayer.R;
 import com.artem389.musicplayer.data.CoverLoader;
 import com.artem389.musicplayer.data.Track;
 import com.artem389.musicplayer.databinding.ItemTrackBinding;
+import com.artem389.musicplayer.playback.PlaybackHelper;
 
 import java.util.Objects;
 
@@ -45,8 +46,10 @@ public class TrackAdapter extends ListAdapter<Track, TrackAdapter.ViewHolder> {
             return oldItem.id == newItem.id
                     && oldItem.favorite == newItem.favorite
                     && oldItem.category == newItem.category
+                    && oldItem.duration == newItem.duration
                     && Objects.equals(oldItem.title, newItem.title)
                     && Objects.equals(oldItem.artist, newItem.artist)
+                    && Objects.equals(oldItem.displayName, newItem.displayName)
                     && Objects.equals(oldItem.contentUri, newItem.contentUri);
         }
     };
@@ -67,6 +70,10 @@ public class TrackAdapter extends ListAdapter<Track, TrackAdapter.ViewHolder> {
         Track track = getItem(position);
         holder.binding.title.setText(track.title);
         holder.binding.artist.setText(track.artist);
+        holder.binding.duration.setText(PlaybackHelper.formatDuration(track.duration));
+        holder.binding.duration.setVisibility(
+                track.duration > 0 ? android.view.View.VISIBLE : android.view.View.GONE
+        );
         holder.binding.favorite.setImageResource(
                 track.favorite ? R.drawable.ic_favorite : R.drawable.ic_favorite_border
         );

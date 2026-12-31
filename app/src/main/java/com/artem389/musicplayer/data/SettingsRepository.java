@@ -11,6 +11,7 @@ import java.util.Set;
 public class SettingsRepository {
     private static final String PREFS = "music_player_settings";
     private static final String KEY_IGNORED_EXTENSIONS = "ignored_extensions";
+    private static final String KEY_MOVE_TO_OTHER_PATTERN = "move_to_other_pattern";
     private static final String KEY_NOTIFICATION_TIMEOUT = "notification_timeout_minutes";
     private static final String KEY_LAST_NOTIFIED_UPDATE = "last_notified_update";
 
@@ -59,6 +60,18 @@ public class SettingsRepository {
             }
         }
         preferences.edit().putStringSet(KEY_IGNORED_EXTENSIONS, values).apply();
+    }
+
+    public String getMoveToOtherPattern() {
+        String value = preferences.getString(KEY_MOVE_TO_OTHER_PATTERN, "");
+        return value == null ? "" : value.trim();
+    }
+
+    public void setMoveToOtherPattern(String pattern) {
+        preferences.edit().putString(
+                KEY_MOVE_TO_OTHER_PATTERN,
+                pattern == null ? "" : pattern.trim()
+        ).apply();
     }
 
     public int getNotificationTimeoutMinutes() {

@@ -10,6 +10,7 @@ import com.artem389.musicplayer.R;
 import com.artem389.musicplayer.data.CoverLoader;
 import com.artem389.musicplayer.data.Track;
 import com.artem389.musicplayer.databinding.ItemTrackBinding;
+import com.artem389.musicplayer.playback.PlaybackHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +72,10 @@ public class PlaylistTrackAdapter
         Track track = items.get(position);
         holder.binding.title.setText(track.title);
         holder.binding.artist.setText(track.artist);
+        holder.binding.duration.setText(PlaybackHelper.formatDuration(track.duration));
+        holder.binding.duration.setVisibility(
+                track.duration > 0 ? android.view.View.VISIBLE : android.view.View.GONE
+        );
         holder.binding.favorite.setImageResource(
                 track.favorite ? R.drawable.ic_favorite : R.drawable.ic_favorite_border
         );

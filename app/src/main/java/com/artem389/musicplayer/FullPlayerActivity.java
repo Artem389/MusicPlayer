@@ -78,6 +78,7 @@ public class FullPlayerActivity extends AppCompatActivity {
         binding.playPause.setOnClickListener(v -> togglePlayback());
         binding.lyricsHeader.setOnClickListener(v -> toggleLyrics());
         binding.openLyricsButton.setOnClickListener(v -> openLyrics());
+        binding.showInListButton.setOnClickListener(v -> showInList());
         lyricsRepository = ((MusicPlayerApp) getApplication()).getLyricsRepository();
         binding.lyricsContent.setVisibility(View.GONE);
         binding.lyricsExpandIcon.setImageResource(R.drawable.ic_expand_more);
@@ -176,6 +177,7 @@ public class FullPlayerActivity extends AppCompatActivity {
         if (item == null) {
             binding.title.setText(R.string.no_track);
             binding.artist.setText("");
+            binding.duration.setText("");
             binding.waveBadge.setVisibility(View.GONE);
             binding.playPause.setImageResource(R.drawable.ic_play);
             clearLyrics();
@@ -189,6 +191,11 @@ public class FullPlayerActivity extends AppCompatActivity {
         MediaMetadata metadata = item.mediaMetadata;
         binding.title.setText(metadata.title == null ? getString(R.string.playing) : metadata.title);
         binding.artist.setText(metadata.artist == null ? "" : metadata.artist);
+        long fileDuration = PlaybackHelper.durationMs(item);
+        if (fileDuration <= 0) {
+            fileDuration = controller.getDuration();
+        }
+        binding.duration.setText(PlaybackHelper.formatDuration(fileDuration));
         binding.playPause.setImageResource(
                 controller.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play
         );
@@ -424,7 +431,32 @@ public class FullPlayerActivity extends AppCompatActivity {
                 LyricsActivity.EXTRA_ARTIST,
                 metadata.artist == null ? "" : metadata.artist.toString()
         );
+        intent.putExtra(LyricsActivity.EXTRA_DURATION, PlaybackHelper.durationMs(item));
         startActivity(intent);
+    }
+
+    private void showInList() {
+        if (controller == null) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        MediaItem item = controller.getCurrentMediaItem();
+        if (item == null) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long trackId;
+        try {
+            trackId = Long.parseLong(item.mediaId);
+        } catch (NumberFormatException exception) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.putExtra(MainActivity.EXTRA_SHOW_TRACK_ID, trackId);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+        finish();
     }
 
     private void togglePlayback() {
@@ -467,6 +499,7 @@ public class FullPlayerActivity extends AppCompatActivity {
     protected void onStop() {
         AppVisibility.onActivityStopped();
         progressHandler.removeCallbacks(progressRunnable);
+        releaseController();
         super.onStop();
     }
 
@@ -476,6 +509,11 @@ public class FullPlayerActivity extends AppCompatActivity {
         if (lyricsLiveData != null && lyricsObserver != null) {
             lyricsLiveData.removeObserver(lyricsObserver);
         }
+        releaseController();
+        super.onDestroy();
+    }
+
+    private void releaseController() {
         if (controller != null) {
             controller.removeListener(playerListener);
             controller.release();
@@ -483,6 +521,6 @@ public class FullPlayerActivity extends AppCompatActivity {
         } else if (controllerFuture != null) {
             MediaController.releaseFuture(controllerFuture);
         }
-        super.onDestroy();
+        controllerFuture = null;
     }
 }

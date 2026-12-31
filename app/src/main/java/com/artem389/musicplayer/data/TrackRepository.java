@@ -1,6 +1,8 @@
 package com.artem389.musicplayer.data;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -23,6 +25,10 @@ public class TrackRepository {
         void onWaveCandidates(List<Track> tracks);
     }
 
+    public interface TrackCallback {
+        void onTrack(Track track);
+    }
+
     private final AppDatabase database;
     private final TrackDao trackDao;
     private final AudioScanner audioScanner;
@@ -30,6 +36,7 @@ public class TrackRepository {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean scanning = new AtomicBoolean(false);
     private final MutableLiveData<Boolean> scanningLiveData = new MutableLiveData<>(false);
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile long lastScanAt;
 
     public TrackRepository(Context context) {
@@ -114,11 +121,12 @@ public class TrackRepository {
         scanningLiveData.postValue(true);
         try {
             Set<String> ignoredExtensions = settingsRepository.getIgnoredExtensions();
-            List<Track> scanned = audioScanner.scan(ignoredExtensions);
+            String moveToOtherPattern = settingsRepository.getMoveToOtherPattern();
+            List<Track> scanned = audioScanner.scan(ignoredExtensions, moveToOtherPattern);
             if (scanned == null) {
                 return null;
             }
-            applyScan(scanned, ignoredExtensions);
+            applyScan(scanned, ignoredExtensions, moveToOtherPattern);
             return trackDao.getAllSync();
         } finally {
             scanning.set(false);
@@ -127,8 +135,16 @@ public class TrackRepository {
     }
 
     public void scan() {
+        scanInternal(false);
+    }
+
+    public void rescan() {
+        scanInternal(true);
+    }
+
+    private void scanInternal(boolean force) {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastScanAt < SCAN_DEBOUNCE_MS) {
+        if (!force && now - lastScanAt < SCAN_DEBOUNCE_MS) {
             return;
         }
         if (!scanning.compareAndSet(false, true)) {
@@ -139,12 +155,13 @@ public class TrackRepository {
         executor.execute(() -> {
             try {
                 Set<String> ignoredExtensions = settingsRepository.getIgnoredExtensions();
-                List<Track> scanned = audioScanner.scan(ignoredExtensions);
+                String moveToOtherPattern = settingsRepository.getMoveToOtherPattern();
+                List<Track> scanned = audioScanner.scan(ignoredExtensions, moveToOtherPattern);
                 if (scanned == null) {
                     return;
                 }
                 Log.d("TrackRepository", "Applying scan, tracks=" + scanned.size());
-                applyScan(scanned, ignoredExtensions);
+                applyScan(scanned, ignoredExtensions, moveToOtherPattern);
             } finally {
                 scanning.set(false);
                 scanningLiveData.postValue(false);
@@ -152,7 +169,11 @@ public class TrackRepository {
         });
     }
 
-    private void applyScan(List<Track> scanned, Set<String> ignoredExtensions) {
+    private void applyScan(
+            List<Track> scanned,
+            Set<String> ignoredExtensions,
+            String moveToOtherPattern
+    ) {
         List<Track> existingTracks = trackDao.getAllSync();
         Map<String, Track> existingByKey = new LinkedHashMap<>();
         for (Track track : existingTracks) {
@@ -187,6 +208,9 @@ public class TrackRepository {
                 replacement.favorite = existing.favorite;
                 replacement.categoryManual = existing.categoryManual;
                 replacement.category = existing.categoryManual ? existing.category : scannedTrack.category;
+                if (AudioScanner.matchesMoveRule(scannedTrack.displayName, moveToOtherPattern)) {
+                    replacement.category = Track.CATEGORY_OTHER;
+                }
                 replacement.missing = false;
                 replacement.ignored = false;
                 replacement.playCount = existing.playCount;
@@ -252,6 +276,13 @@ public class TrackRepository {
         executor.execute(() -> callback.onWaveCandidates(
                 trackDao.getByCategorySync(Track.CATEGORY_MUSIC)
         ));
+    }
+
+    public void loadTrack(long trackId, TrackCallback callback) {
+        executor.execute(() -> {
+            Track track = trackDao.getById(trackId);
+            mainHandler.post(() -> callback.onTrack(track));
+        });
     }
 
     public void recordPlay(long trackId) {

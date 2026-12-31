@@ -1,5 +1,6 @@
 package com.artem389.musicplayer;
 
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -13,6 +14,7 @@ import com.artem389.musicplayer.data.LrcParser;
 import com.artem389.musicplayer.data.Lyrics;
 import com.artem389.musicplayer.data.LyricsRepository;
 import com.artem389.musicplayer.databinding.ActivityLyricsBinding;
+import com.artem389.musicplayer.playback.PlaybackHelper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -22,6 +24,7 @@ public class LyricsActivity extends AppCompatActivity {
     public static final String EXTRA_TRACK_ID = "track_id";
     public static final String EXTRA_TITLE = "track_title";
     public static final String EXTRA_ARTIST = "track_artist";
+    public static final String EXTRA_DURATION = "track_duration";
 
     private ActivityLyricsBinding binding;
     private LyricsRepository lyricsRepository;
@@ -58,6 +61,10 @@ public class LyricsActivity extends AppCompatActivity {
         binding.trackArtist.setText(artist == null || artist.isEmpty()
                 ? getString(R.string.lyrics_artist_unknown)
                 : artist);
+        binding.duration.setText(PlaybackHelper.formatDuration(
+                getIntent().getLongExtra(EXTRA_DURATION, 0L)
+        ));
+        binding.showInListButton.setOnClickListener(v -> showInList());
 
         lyricsRepository = ((MusicPlayerApp) getApplication()).getLyricsRepository();
         lyricsRepository.observe(trackId).observe(this, this::showLyrics);
@@ -102,6 +109,18 @@ public class LyricsActivity extends AppCompatActivity {
             return getString(R.string.lyrics_source_tag);
         }
         return "";
+    }
+
+    private void showInList() {
+        if (trackId <= 0) {
+            Toast.makeText(this, R.string.lyrics_need_track, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.putExtra(MainActivity.EXTRA_SHOW_TRACK_ID, trackId);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+        finish();
     }
 
     private void findLyrics() {

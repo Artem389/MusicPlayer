@@ -45,6 +45,7 @@ import androidx.media3.session.SessionToken;
 
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "MainActivity";
+    public static final String EXTRA_SHOW_TRACK_ID = "show_track_id";
 
     private ActivityMainBinding binding;
     private MediaController controller;
@@ -56,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
     private Runnable pendingAfterNotification;
     private String currentFragmentTag;
     private TrackRepository trackRepository;
+    private long pendingShowTrackId = -1L;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
     private final Runnable progressRunnable = new Runnable() {
@@ -109,6 +111,43 @@ public class MainActivity extends AppCompatActivity {
 
         connectController();
         checkForUpdatesOnStart();
+        handleShowTrackIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShowTrackIntent(intent);
+    }
+
+    private void handleShowTrackIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        long trackId = intent.getLongExtra(EXTRA_SHOW_TRACK_ID, -1L);
+        if (trackId > 0) {
+            intent.removeExtra(EXTRA_SHOW_TRACK_ID);
+            showTrackInLibrary(trackId);
+        }
+    }
+
+    private void showTrackInLibrary(long trackId) {
+        pendingShowTrackId = trackId;
+        binding.bottomNav.setSelectedItemId(R.id.nav_library);
+        Fragment current = getSupportFragmentManager().findFragmentByTag("library");
+        if (current instanceof LibraryFragment && current.getView() != null) {
+            pendingShowTrackId = -1L;
+            ((LibraryFragment) current).showTrack(trackId);
+        } else if (!"library".equals(currentFragmentTag)) {
+            showFragment(new LibraryFragment(), "library");
+        }
+    }
+
+    public long consumePendingShowTrackId() {
+        long trackId = pendingShowTrackId;
+        pendingShowTrackId = -1L;
+        return trackId;
     }
 
     private void checkForUpdatesOnStart() {
@@ -308,6 +347,14 @@ public class MainActivity extends AppCompatActivity {
         CharSequence artist = metadata.artist;
         binding.miniTitle.setText(title == null ? getString(R.string.playing) : title);
         binding.miniArtist.setText(artist == null ? "" : artist);
+        long duration = controller.getDuration();
+        if (duration <= 0) {
+            duration = PlaybackHelper.durationMs(item);
+        }
+        binding.miniDuration.setText(PlaybackHelper.formatDuration(duration));
+        binding.miniDuration.setVisibility(
+                duration > 0 ? android.view.View.VISIBLE : android.view.View.GONE
+        );
         binding.miniPlay.setImageResource(
                 controller.isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play
         );
@@ -354,12 +401,18 @@ public class MainActivity extends AppCompatActivity {
     protected void onStop() {
         AppVisibility.onActivityStopped();
         progressHandler.removeCallbacks(progressRunnable);
+        releaseController();
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
         progressHandler.removeCallbacksAndMessages(null);
+        releaseController();
+        super.onDestroy();
+    }
+
+    private void releaseController() {
         if (controller != null) {
             controller.removeListener(playerListener);
             controller.release();
@@ -367,6 +420,6 @@ public class MainActivity extends AppCompatActivity {
         } else if (controllerFuture != null) {
             MediaController.releaseFuture(controllerFuture);
         }
-        super.onDestroy();
+        controllerFuture = null;
     }
 }

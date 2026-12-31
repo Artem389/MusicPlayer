@@ -26,21 +26,55 @@ public final class LrclibClient {
         if (track == null || track.title == null || track.title.trim().isEmpty()) {
             return null;
         }
-        JSONObject exact = requestExact(track);
-        if (exact != null) {
-            return fromJson(exact);
+        boolean preferCyrillic = containsCyrillic(track.title)
+                || containsCyrillic(track.album)
+                || containsCyrillic(track.artist);
+        Lyrics exact = fromJson(requestExact(track));
+        if (exact != null && (!preferCyrillic || hasCyrillicLyrics(exact))) {
+            return exact;
         }
         JSONArray results = search(track);
+        Lyrics fallback = exact;
         if (results == null) {
-            return null;
+            return fallback;
         }
         for (int i = 0; i < results.length(); i++) {
             Lyrics lyrics = fromJson(results.optJSONObject(i));
-            if (lyrics != null) {
+            if (lyrics == null) {
+                continue;
+            }
+            if (!preferCyrillic || hasCyrillicLyrics(lyrics)) {
                 return lyrics;
             }
+            if (fallback == null) {
+                fallback = lyrics;
+            }
         }
-        return null;
+        return fallback;
+    }
+
+    private static boolean hasCyrillicLyrics(Lyrics lyrics) {
+        if (lyrics == null) {
+            return false;
+        }
+        if (containsCyrillic(lyrics.plainText)) {
+            return true;
+        }
+        // LRC-заголовки [ti:...] тоже бывают кириллицей, их язык ни о чём не говорит.
+        return containsCyrillic(LrcParser.toPlainText(lyrics.syncedText));
+    }
+
+    private static boolean containsCyrillic(String value) {
+        if (value == null) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            Character.UnicodeScript script = Character.UnicodeScript.of(value.charAt(i));
+            if (script == Character.UnicodeScript.CYRILLIC) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static JSONObject requestExact(Track track) throws IOException, JSONException {

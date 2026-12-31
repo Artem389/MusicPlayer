@@ -130,6 +130,23 @@ public class LibraryViewModel extends AndroidViewModel {
         repository.scan();
     }
 
+    public void rescan() {
+        repository.rescan();
+    }
+
+    public void loadTrack(long trackId, TrackRepository.TrackCallback callback) {
+        repository.loadTrack(trackId, callback);
+    }
+
+    public void focusTrack(Track track) {
+        if (track == null) {
+            return;
+        }
+        LibraryQuery query = new LibraryQuery();
+        query.category = track.category;
+        publish(query);
+    }
+
     public void toggleFavorite(Track track) {
         repository.setFavorite(track.id, !track.favorite);
     }

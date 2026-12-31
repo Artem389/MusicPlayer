@@ -67,4 +67,18 @@ public final class PlaybackHelper {
         }
         return item.mediaMetadata.extras.getLong(EXTRA_DURATION_MS, 0L);
     }
+
+    public static String formatDuration(long millis) {
+        if (millis <= 0) {
+            return "";
+        }
+        long totalSeconds = millis / 1000L;
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        if (hours > 0) {
+            return String.format(java.util.Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds);
+    }
 }

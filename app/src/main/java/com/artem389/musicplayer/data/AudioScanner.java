@@ -17,8 +17,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class AudioScanner {
+    private static final Pattern SITE_SUFFIX = Pattern.compile(
+            "(?i)\\s*[\\(\\[][^()\\[\\]]*\\.(?:net|com|org|ru|me|io|cc|fm|info|biz|top|tv)"
+                    + "[^()\\[\\]]*[\\)\\]]\\s*$"
+    );
+
     private final Context context;
 
     public AudioScanner(Context context) {
@@ -29,7 +36,7 @@ public class AudioScanner {
      * Returns null when MediaStore could not be queried, so the caller can keep
      * the existing library instead of marking every track as missing.
      */
-    public List<Track> scan(Set<String> ignoredExtensions) {
+    public List<Track> scan(Set<String> ignoredExtensions, String moveToOtherPattern) {
         Uri collection = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
                 : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
@@ -93,11 +100,14 @@ public class AudioScanner {
                 }
 
                 String baseName = baseName(displayName);
+                String cleanBaseName = stripSiteSuffix(baseName);
                 String rawTitle = getString(cursor, MediaStore.Audio.Media.TITLE);
-                boolean titleFallback = rawTitle == null
-                        || rawTitle.trim().isEmpty()
-                        || rawTitle.equalsIgnoreCase(baseName);
-                String title = titleFallback ? baseName : rawTitle;
+                String cleanRawTitle = rawTitle == null ? null : stripSiteSuffix(rawTitle.trim());
+                boolean titleFallback = cleanRawTitle == null
+                        || cleanRawTitle.isEmpty()
+                        || cleanRawTitle.equalsIgnoreCase(baseName)
+                        || cleanRawTitle.equalsIgnoreCase(cleanBaseName);
+                String title = titleFallback ? cleanBaseName : cleanRawTitle;
                 if (title == null || title.trim().isEmpty()) {
                     title = "Без названия";
                 }
@@ -165,6 +175,17 @@ public class AudioScanner {
                     }
                 }
 
+                if (!MediaClassifier.hasKnownArtist(artist)) {
+                    String[] split = splitArtistTitle(title);
+                    if (split == null) {
+                        split = splitArtistTitle(cleanBaseName);
+                    }
+                    if (split != null) {
+                        artist = split[0];
+                        title = split[1];
+                    }
+                }
+
                 int category = MediaClassifier.classify(
                         title,
                         artist,
@@ -176,6 +197,9 @@ public class AudioScanner {
                         isAlarm,
                         isNotification
                 );
+                if (matchesMoveRule(displayName, moveToOtherPattern)) {
+                    category = Track.CATEGORY_OTHER;
+                }
 
                 Track track = new Track();
                 track.mediaId = mediaId;
@@ -271,12 +295,63 @@ public class AudioScanner {
         return displayName.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
-    private static String baseName(String displayName) {
+    public static String baseName(String displayName) {
         if (displayName == null) {
             return "";
         }
         int dot = displayName.lastIndexOf('.');
         return dot > 0 ? displayName.substring(0, dot) : displayName;
+    }
+
+    public static String stripSiteSuffix(String value) {
+        if (value == null) {
+            return "";
+        }
+        String result = value.trim();
+        while (true) {
+            Matcher matcher = SITE_SUFFIX.matcher(result);
+            if (!matcher.find()) {
+                return result;
+            }
+            result = result.substring(0, matcher.start()).trim();
+        }
+    }
+
+    public static String[] splitArtistTitle(String value) {
+        if (value == null) {
+            return null;
+        }
+        String separator = null;
+        int index = -1;
+        for (String candidate : new String[]{" - ", " – ", " — "}) {
+            int position = value.indexOf(candidate);
+            if (position > 0 && (index < 0 || position < index)) {
+                index = position;
+                separator = candidate;
+            }
+        }
+        if (separator == null) {
+            return null;
+        }
+        String artist = value.substring(0, index).trim();
+        String title = value.substring(index + separator.length()).trim();
+        if (artist.isEmpty() || title.isEmpty()
+                || !MediaClassifier.hasLetter(artist) || !MediaClassifier.hasLetter(title)) {
+            return null;
+        }
+        return new String[]{artist, title};
+    }
+
+    public static boolean matchesMoveRule(String displayName, String pattern) {
+        if (displayName == null || pattern == null) {
+            return false;
+        }
+        String needle = pattern.trim();
+        if (needle.isEmpty()) {
+            return false;
+        }
+        return displayName.toLowerCase(Locale.ROOT)
+                .contains(needle.toLowerCase(Locale.ROOT));
     }
 
     private static String parentPath(String path) {

@@ -7,19 +7,30 @@ import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.SubMenu;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -27,8 +38,10 @@ import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.SearchView;
+import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
@@ -36,6 +49,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.artem389.musicplayer.MainActivity;
 import com.artem389.musicplayer.R;
+import com.artem389.musicplayer.data.AudioScanner;
 import com.artem389.musicplayer.data.CoverLoader;
 import com.artem389.musicplayer.data.LibraryQuery;
 import com.artem389.musicplayer.data.Playlist;
@@ -65,6 +79,10 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private List<String> authors = new ArrayList<>();
     private List<Playlist> playlists = new ArrayList<>();
     private Track pendingDeleteTrack;
+    private Track pendingRenameTrack;
+    private String pendingRenameName;
+    private MenuItem scanningMenuItem;
+    private long pendingScrollTrackId = -1L;
     private static boolean permissionRequested;
 
     private final ActivityResultLauncher<String> audioPermissionLauncher =
@@ -97,17 +115,42 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                     }
             );
 
+    private final ActivityResultLauncher<IntentSenderRequest> renameLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartIntentSenderForResult(),
+                    result -> {
+                        Track track = pendingRenameTrack;
+                        String name = pendingRenameName;
+                        pendingRenameTrack = null;
+                        pendingRenameName = null;
+                        if (track != null && name != null && result.getResultCode() == Activity.RESULT_OK) {
+                            renameDirectly(track, name);
+                        }
+                    }
+            );
+
     private final ActivityResultLauncher<String> writePermissionLauncher =
             registerForActivityResult(
                     new ActivityResultContracts.RequestPermission(),
                     granted -> {
-                        Track track = pendingDeleteTrack;
+                        Track deleteTrack = pendingDeleteTrack;
+                        Track renameTrack = pendingRenameTrack;
+                        String renameName = pendingRenameName;
                         pendingDeleteTrack = null;
-                        if (granted && track != null) {
-                            deleteDirectly(track);
-                        } else if (!granted) {
-                            Toast.makeText(requireContext(), R.string.delete_failed, Toast.LENGTH_SHORT)
-                                    .show();
+                        pendingRenameTrack = null;
+                        pendingRenameName = null;
+                        if (!granted) {
+                            Toast.makeText(
+                                    requireContext(),
+                                    renameTrack != null
+                                            ? R.string.rename_failed
+                                            : R.string.delete_failed,
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        } else if (deleteTrack != null) {
+                            deleteDirectly(deleteTrack);
+                        } else if (renameTrack != null && renameName != null) {
+                            renameDirectly(renameTrack, renameName);
                         }
                     }
             );
@@ -158,7 +201,7 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
 
         viewModel.getTracks().observe(getViewLifecycleOwner(), tracks -> {
             lastTrackCount = tracks == null ? 0 : tracks.size();
-            adapter.submitList(tracks);
+            adapter.submitList(tracks, this::scrollToPendingTrack);
             updateEmptyState();
         });
         viewModel.getTotalCount().observe(getViewLifecycleOwner(), count -> {
@@ -174,9 +217,10 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                 setTabTitle(Track.CATEGORY_OTHER, R.string.tab_other, count)
         );
         viewModel.getScanning().observe(getViewLifecycleOwner(), scanning -> {
-            binding.scanningIndicator.setVisibility(
-                    Boolean.TRUE.equals(scanning) ? View.VISIBLE : View.GONE
-            );
+            boolean visible = Boolean.TRUE.equals(scanning);
+            if (scanningMenuItem != null) {
+                scanningMenuItem.setVisible(visible);
+            }
             updateEmptyState();
         });
         viewModel.getAuthors().observe(getViewLifecycleOwner(), values -> {
@@ -191,10 +235,33 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             requestAudioPermission();
         }
         updateEmptyState();
+        if (requireActivity() instanceof MainActivity) {
+            long pendingId = ((MainActivity) requireActivity()).consumePendingShowTrackId();
+            if (pendingId > 0) {
+                showTrack(pendingId);
+            }
+        }
     }
 
     private void setupToolbarMenu() {
         Menu menu = binding.toolbar.getMenu();
+        scanningMenuItem = menu.findItem(R.id.action_scanning);
+        if (scanningMenuItem != null) {
+            View actionView = scanningMenuItem.getActionView();
+            ProgressBar progress = actionView instanceof ProgressBar
+                    ? (ProgressBar) actionView
+                    : new ProgressBar(requireContext());
+            if (actionView == null) {
+                scanningMenuItem.setActionView(progress);
+            }
+            int size = Math.round(24 * getResources().getDisplayMetrics().density);
+            progress.setLayoutParams(new Toolbar.LayoutParams(size, size));
+            progress.setIndeterminateTintList(
+                    ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.accent))
+            );
+            scanningMenuItem.setVisible(false);
+        }
+
         MenuItem searchItem = menu.findItem(R.id.action_search);
         if (searchItem != null) {
             View actionView = searchItem.getActionView();
@@ -444,8 +511,6 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         boolean hasPermission = hasAudioPermission();
         int itemCount = lastTrackCount;
 
-        binding.scanningIndicator.setVisibility(scanning ? View.VISIBLE : View.GONE);
-
         if (!hasPermission) {
             binding.tracksList.setVisibility(View.GONE);
             binding.emptyState.setVisibility(View.VISIBLE);
@@ -471,6 +536,51 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         }
     }
 
+    public void showTrack(long trackId) {
+        if (viewModel == null) {
+            pendingScrollTrackId = trackId;
+            return;
+        }
+        viewModel.loadTrack(trackId, track -> {
+            if (binding == null) {
+                return;
+            }
+            if (track == null) {
+                Toast.makeText(requireContext(), R.string.track_not_found, Toast.LENGTH_SHORT)
+                        .show();
+                return;
+            }
+            pendingScrollTrackId = track.id;
+            viewModel.focusTrack(track);
+        });
+    }
+
+    private void scrollToPendingTrack() {
+        if (pendingScrollTrackId <= 0 || adapter == null) {
+            return;
+        }
+        List<Track> tracks = adapter.getCurrentList();
+        int index = -1;
+        for (int i = 0; i < tracks.size(); i++) {
+            if (tracks.get(i).id == pendingScrollTrackId) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) {
+            return;
+        }
+        final int target = index;
+        binding.tracksList.post(() -> {
+            LinearLayoutManager manager = (LinearLayoutManager) binding.tracksList
+                    .getLayoutManager();
+            if (manager != null) {
+                manager.scrollToPositionWithOffset(target, 0);
+            }
+            pendingScrollTrackId = -1L;
+        });
+    }
+
     @Override
     public void onTrackClick(int position) {
         List<Track> tracks = adapter.getCurrentList();
@@ -487,51 +597,82 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
 
     @Override
     public void onMoreClick(Track track) {
-        List<String> actions = new ArrayList<>();
-        List<Integer> categories = new ArrayList<>();
-
-        if (track.category == Track.CATEGORY_MUSIC) {
-            actions.add(getString(R.string.hide_track));
-            categories.add(Track.CATEGORY_HIDDEN);
-            actions.add(getString(R.string.move_to_other));
-            categories.add(Track.CATEGORY_OTHER);
-        } else if (track.category == Track.CATEGORY_HIDDEN) {
-            actions.add(getString(R.string.show_in_music));
-            categories.add(Track.CATEGORY_MUSIC);
-            actions.add(getString(R.string.move_to_other));
-            categories.add(Track.CATEGORY_OTHER);
-        } else {
-            actions.add(getString(R.string.restore_music));
-            categories.add(Track.CATEGORY_MUSIC);
-            actions.add(getString(R.string.hide_track));
-            categories.add(Track.CATEGORY_HIDDEN);
-        }
-        actions.add(getString(R.string.add_to_playlist));
-        categories.add(-1);
-        actions.add(getString(R.string.share));
-        categories.add(-2);
-        actions.add(getString(R.string.show_path));
-        categories.add(-3);
-        actions.add(getString(R.string.delete_track));
-        categories.add(-4);
-
-        new MaterialAlertDialogBuilder(requireContext())
+        View content = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_track_actions, null);
+        LinearLayout container = content.findViewById(R.id.actionsContainer);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(track.title)
-                .setItems(actions.toArray(new CharSequence[0]), (dialog, which) -> {
-                    int action = categories.get(which);
-                    if (action == -1) {
-                        showAddToPlaylistDialog(track);
-                    } else if (action == -2) {
-                        shareTrack(track);
-                    } else if (action == -3) {
-                        showPath(track);
-                    } else if (action == -4) {
-                        confirmDeleteTrack(track);
-                    } else {
-                        viewModel.moveToCategory(track, action);
-                    }
-                })
-                .show();
+                .setView(content)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+
+        addActionSection(container, R.string.track_actions_playlists);
+        if (track.category == Track.CATEGORY_MUSIC) {
+            addAction(container, dialog, R.string.hide_track,
+                    () -> viewModel.moveToCategory(track, Track.CATEGORY_HIDDEN));
+            addAction(container, dialog, R.string.move_to_other,
+                    () -> viewModel.moveToCategory(track, Track.CATEGORY_OTHER));
+        } else if (track.category == Track.CATEGORY_HIDDEN) {
+            addAction(container, dialog, R.string.show_in_music,
+                    () -> viewModel.moveToCategory(track, Track.CATEGORY_MUSIC));
+            addAction(container, dialog, R.string.move_to_other,
+                    () -> viewModel.moveToCategory(track, Track.CATEGORY_OTHER));
+        } else {
+            addAction(container, dialog, R.string.restore_music,
+                    () -> viewModel.moveToCategory(track, Track.CATEGORY_MUSIC));
+            addAction(container, dialog, R.string.hide_track,
+                    () -> viewModel.moveToCategory(track, Track.CATEGORY_HIDDEN));
+        }
+        addAction(container, dialog, R.string.add_to_playlist,
+                () -> showAddToPlaylistDialog(track));
+
+        addActionSection(container, R.string.track_actions_interaction);
+        addAction(container, dialog, R.string.share, () -> shareTrack(track));
+        addAction(container, dialog, R.string.rename_track, () -> showRenameDialog(track));
+        addAction(container, dialog, R.string.delete_track, () -> confirmDeleteTrack(track));
+
+        addActionSection(container, R.string.track_actions_path);
+        addAction(container, dialog, R.string.path_title, () -> showPath(track));
+        dialog.show();
+    }
+
+    private void addActionSection(LinearLayout container, int titleRes) {
+        TextView header = new TextView(requireContext());
+        header.setText(titleRes);
+        header.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent));
+        header.setTextSize(12);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        int padding = Math.round(12 * getResources().getDisplayMetrics().density);
+        header.setPadding(padding, padding, padding, padding / 3);
+        container.addView(header);
+    }
+
+    private void addAction(
+            LinearLayout container,
+            AlertDialog dialog,
+            int titleRes,
+            Runnable action
+    ) {
+        TextView row = new TextView(requireContext());
+        row.setText(titleRes);
+        row.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_primary));
+        row.setTextSize(16);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int horizontal = Math.round(16 * getResources().getDisplayMetrics().density);
+        int vertical = Math.round(12 * getResources().getDisplayMetrics().density);
+        row.setPadding(horizontal, vertical, horizontal, vertical);
+        TypedValue background = new TypedValue();
+        requireContext().getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackground,
+                background,
+                true
+        );
+        row.setBackgroundResource(background.resourceId);
+        row.setOnClickListener(view -> {
+            dialog.dismiss();
+            action.run();
+        });
+        container.addView(row);
     }
 
     private void showAddToPlaylistDialog(Track track) {
@@ -585,8 +726,168 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
                                 .show();
                     }
                 })
+                .setNeutralButton(R.string.open_in_explorer,
+                        (dialog, which) -> openInExplorer(track))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
+    }
+
+    private void openInExplorer(Track track) {
+        String volume = track.volumeName == null ? "" : track.volumeName;
+        if ("external_primary".equals(volume) || "external".equals(volume) || volume.isEmpty()) {
+            volume = "primary";
+        }
+        String relative = track.relativePath == null ? "" : track.relativePath;
+        if (relative.startsWith("/")) {
+            String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+            if (relative.startsWith(root)) {
+                relative = relative.substring(root.length());
+            }
+        }
+        relative = relative.replace('\\', '/');
+        while (relative.startsWith("/")) {
+            relative = relative.substring(1);
+        }
+        while (relative.endsWith("/")) {
+            relative = relative.substring(0, relative.length() - 1);
+        }
+        String documentId = relative.isEmpty() ? volume + ":" : volume + ":" + relative;
+        Uri folderUri = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                documentId
+        );
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(intent);
+        } catch (RuntimeException exception) {
+            Toast.makeText(requireContext(), R.string.explorer_unavailable, Toast.LENGTH_SHORT)
+                    .show();
+        }
+    }
+
+    private void showRenameDialog(Track track) {
+        String currentName = track.displayName == null ? "" : track.displayName;
+        String extension = AudioScanner.extensionOfFile(currentName);
+        String baseName = AudioScanner.baseName(currentName);
+        EditText input = new EditText(requireContext());
+        input.setHint(R.string.rename_track_hint);
+        input.setSingleLine(true);
+        input.setText(baseName);
+        input.setSelection(input.getText().length());
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.rename_track)
+                .setView(input)
+                .setPositiveButton(R.string.save, null)
+                .setNegativeButton(R.string.cancel, null);
+        if (!extension.isEmpty()) {
+            builder.setMessage(getString(R.string.rename_track_note, "." + extension));
+        }
+        AlertDialog dialog = builder.create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String value = input.getText() == null ? "" : input.getText().toString().trim();
+            if (value.contains("/") || value.contains("\\") || value.isEmpty()
+                    || value.equals(".") || value.equals("..")) {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String suffix = extension.isEmpty() ? "" : "." + extension;
+            if (!suffix.isEmpty() && value.toLowerCase(java.util.Locale.ROOT).endsWith(suffix)) {
+                value = value.substring(0, value.length() - suffix.length()).trim();
+            }
+            if (value.isEmpty()) {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String newName = value + suffix;
+            if (newName.equals(currentName)) {
+                dialog.dismiss();
+                return;
+            }
+            dialog.dismiss();
+            requestRename(track, newName);
+        });
+    }
+
+    private void requestRename(Track track, String newName) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            if (ContextCompat.checkSelfPermission(
+                    requireContext(),
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED) {
+                pendingRenameTrack = track;
+                pendingRenameName = newName;
+                writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            } else {
+                renameDirectly(track, newName);
+            }
+            return;
+        }
+
+        Uri uri = Uri.parse(track.contentUri);
+        try {
+            if (updateDisplayName(uri, newName)) {
+                onRenamed(track);
+                return;
+            }
+        } catch (RecoverableSecurityException exception) {
+            pendingRenameTrack = track;
+            pendingRenameName = newName;
+            renameLauncher.launch(new IntentSenderRequest.Builder(
+                    exception.getUserAction().getActionIntent().getIntentSender()
+            ).build());
+            return;
+        } catch (SecurityException exception) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                PendingIntent writeRequest = MediaStore.createWriteRequest(
+                        requireContext().getContentResolver(),
+                        Collections.singletonList(uri)
+                );
+                pendingRenameTrack = track;
+                pendingRenameName = newName;
+                renameLauncher.launch(
+                        new IntentSenderRequest.Builder(writeRequest.getIntentSender()).build()
+                );
+            } catch (RuntimeException exception) {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+
+        Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+    }
+
+    private void renameDirectly(Track track, String newName) {
+        try {
+            if (updateDisplayName(Uri.parse(track.contentUri), newName)) {
+                onRenamed(track);
+            } else {
+                Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+            }
+        } catch (SecurityException exception) {
+            Toast.makeText(requireContext(), R.string.rename_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean updateDisplayName(Uri uri, String newName) {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, newName);
+        return requireContext().getContentResolver().update(uri, values, null, null) > 0;
+    }
+
+    private void onRenamed(Track track) {
+        Toast.makeText(requireContext(), R.string.renamed, Toast.LENGTH_SHORT).show();
+        viewModel.rescan();
     }
 
     private void confirmDeleteTrack(Track track) {

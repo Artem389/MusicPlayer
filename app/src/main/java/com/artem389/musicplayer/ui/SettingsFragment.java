@@ -83,6 +83,7 @@ public class SettingsFragment extends Fragment {
         backupManager = app.getBackupManager();
         updateManager = new UpdateManager(requireContext());
         binding.ignoredExtensions.setText(settingsRepository.getIgnoredExtensionsCsv());
+        binding.moveToOtherPattern.setText(settingsRepository.getMoveToOtherPattern());
         binding.versionText.setText(getString(R.string.version_format, BuildConfig.VERSION_NAME));
         setupNotificationTimeout();
 
@@ -97,9 +98,13 @@ public class SettingsFragment extends Fragment {
             String raw = binding.ignoredExtensions.getText() == null
                     ? ""
                     : binding.ignoredExtensions.getText().toString();
+            String movePattern = binding.moveToOtherPattern.getText() == null
+                    ? ""
+                    : binding.moveToOtherPattern.getText().toString();
             settingsRepository.setIgnoredExtensions(raw);
+            settingsRepository.setMoveToOtherPattern(movePattern);
             Toast.makeText(requireContext(), R.string.saved, Toast.LENGTH_SHORT).show();
-            new ViewModelProvider(requireActivity()).get(LibraryViewModel.class).scan();
+            new ViewModelProvider(requireActivity()).get(LibraryViewModel.class).rescan();
         });
     }
 
