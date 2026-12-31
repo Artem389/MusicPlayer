@@ -1,5 +1,7 @@
 package com.artem389.musicplayer.ui;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -7,24 +9,57 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.artem389.musicplayer.BuildConfig;
 import com.artem389.musicplayer.MusicPlayerApp;
 import com.artem389.musicplayer.R;
+import com.artem389.musicplayer.data.BackupManager;
 import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.databinding.FragmentSettingsBinding;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 public class SettingsFragment extends Fragment {
     private static final int[] NOTIFICATION_TIMEOUTS = {0, 1, 5, 15, 30, 60};
 
     private FragmentSettingsBinding binding;
     private SettingsRepository settingsRepository;
+    private BackupManager backupManager;
+    private AlertDialog progressDialog;
+    private TextView progressMessage;
+    private LinearProgressIndicator progressBar;
+
+    private final ActivityResultLauncher<Uri> exportTreeLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.OpenDocumentTree(),
+                    uri -> {
+                        if (uri != null) {
+                            takePermission(uri, true);
+                            startExport(uri);
+                        }
+                    }
+            );
+
+    private final ActivityResultLauncher<Uri> importTreeLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.OpenDocumentTree(),
+                    uri -> {
+                        if (uri != null) {
+                            takePermission(uri, false);
+                            startImport(uri);
+                        }
+                    }
+            );
 
     @Nullable
     @Override
@@ -40,11 +75,15 @@ public class SettingsFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        settingsRepository = ((MusicPlayerApp) requireActivity().getApplication())
-                .getSettingsRepository();
+        MusicPlayerApp app = (MusicPlayerApp) requireActivity().getApplication();
+        settingsRepository = app.getSettingsRepository();
+        backupManager = app.getBackupManager();
         binding.ignoredExtensions.setText(settingsRepository.getIgnoredExtensionsCsv());
         binding.versionText.setText(getString(R.string.version_format, BuildConfig.VERSION_NAME));
         setupNotificationTimeout();
+
+        binding.exportButton.setOnClickListener(v -> exportTreeLauncher.launch(null));
+        binding.importButton.setOnClickListener(v -> importTreeLauncher.launch(null));
 
         binding.saveButton.setOnClickListener(v -> {
             String raw = binding.ignoredExtensions.getText() == null
@@ -90,8 +129,94 @@ public class SettingsFragment extends Fragment {
         });
     }
 
+    private void takePermission(Uri uri, boolean write) {
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | (write ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0);
+        try {
+            requireContext().getContentResolver().takePersistableUriPermission(uri, flags);
+        } catch (SecurityException ignored) {
+            // Some providers do not support persistable permissions; the current grant is enough.
+        }
+    }
+
+    private void startExport(Uri uri) {
+        showProgress(getString(R.string.backup_export));
+        backupManager.exportBackup(uri, backupListener());
+    }
+
+    private void startImport(Uri uri) {
+        showProgress(getString(R.string.backup_import));
+        backupManager.importBackup(uri, backupListener());
+    }
+
+    private BackupManager.Listener backupListener() {
+        return new BackupManager.Listener() {
+            @Override
+            public void onProgress(String message, int current, int total) {
+                if (binding == null || progressDialog == null) {
+                    return;
+                }
+                if (progressMessage != null) {
+                    progressMessage.setText(message);
+                }
+                if (progressBar != null) {
+                    progressBar.setIndeterminate(false);
+                    progressBar.setMax(Math.max(1, total));
+                    progressBar.setProgress(Math.max(0, Math.min(current, total)));
+                }
+            }
+
+            @Override
+            public void onComplete(String message) {
+                if (!isAdded()) {
+                    return;
+                }
+                dismissProgress();
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!isAdded()) {
+                    return;
+                }
+                dismissProgress();
+                new MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.backup_error)
+                        .setMessage(message)
+                        .setPositiveButton(R.string.backup_close, null)
+                        .show();
+            }
+        };
+    }
+
+    private void showProgress(String message) {
+        View view = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_progress, null);
+        progressMessage = view.findViewById(R.id.progressMessage);
+        progressBar = view.findViewById(R.id.progressBar);
+        progressMessage.setText(message);
+        progressBar.setIndeterminate(true);
+
+        progressDialog = new MaterialAlertDialogBuilder(requireContext())
+                .setView(view)
+                .setCancelable(false)
+                .create();
+        progressDialog.show();
+    }
+
+    private void dismissProgress() {
+        if (progressDialog != null) {
+            progressDialog.dismiss();
+            progressDialog = null;
+        }
+        progressMessage = null;
+        progressBar = null;
+    }
+
     @Override
     public void onDestroyView() {
+        dismissProgress();
         super.onDestroyView();
         binding = null;
     }

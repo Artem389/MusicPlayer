@@ -69,6 +69,33 @@ public class TrackRepository {
         return scanningLiveData;
     }
 
+    /**
+     * Synchronous scan for import/export flows. Must run on a background thread.
+     */
+    public List<Track> scanNow() {
+        while (!scanning.compareAndSet(false, true)) {
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        scanningLiveData.postValue(true);
+        try {
+            Set<String> ignoredExtensions = settingsRepository.getIgnoredExtensions();
+            List<Track> scanned = audioScanner.scan(ignoredExtensions);
+            if (scanned == null) {
+                return null;
+            }
+            applyScan(scanned, ignoredExtensions);
+            return trackDao.getAllSync();
+        } finally {
+            scanning.set(false);
+            scanningLiveData.postValue(false);
+        }
+    }
+
     public void scan() {
         long now = SystemClock.elapsedRealtime();
         if (now - lastScanAt < SCAN_DEBOUNCE_MS) {

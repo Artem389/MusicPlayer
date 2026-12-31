@@ -83,6 +83,14 @@
     <string name="delete_failed">Не удалось удалить файл</string>
     <string name="delete_unavailable">Удаление недоступно на этой версии Android</string>
     <string name="share_audio">Поделиться аудио</string>
+    <string name="backup_title">Резервная копия</string>
+    <string name="backup_export">Экспорт музыки и настроек</string>
+    <string name="backup_import">Импорт из копии</string>
+    <string name="backup_note">Экспорт создаёт папку MusicPlayerBackup в выбранном месте. Импорт добавляет музыку в библиотеку и восстанавливает настройки, избранное, категории и плейлисты.</string>
+    <string name="backup_select_folder">Выберите папку</string>
+    <string name="backup_error">Ошибка</string>
+    <string name="backup_close">Закрыть</string>
+    <string name="backup_done">Готово</string>
     <string name="no_playlists">Плейлистов пока нет</string>
     <string name="no_playlists_hint">Создайте плейлист на вкладке «Плейлисты».</string>
     <string name="playlist_empty">В плейлисте пока нет треков</string>

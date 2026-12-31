@@ -1,0 +1,491 @@
+package com.artem389.musicplayer.data;
+
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.webkit.MimeTypeMap;
+
+import androidx.documentfile.provider.DocumentFile;
+
+import com.artem389.musicplayer.BuildConfig;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class BackupManager {
+    public interface Listener {
+        void onProgress(String message, int current, int total);
+
+        void onComplete(String message);
+
+        void onError(String message);
+    }
+
+    private static final int BACKUP_VERSION = 1;
+    private static final String BACKUP_DIR = "MusicPlayerBackup";
+
+    private final Context context;
+    private final ContentResolver resolver;
+    private final TrackRepository trackRepository;
+    private final SettingsRepository settingsRepository;
+    private final TrackDao trackDao;
+    private final PlaylistDao playlistDao;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    public BackupManager(Context context) {
+        this.context = context.getApplicationContext();
+        resolver = this.context.getContentResolver();
+        trackRepository = new TrackRepository(this.context);
+        settingsRepository = new SettingsRepository(this.context);
+        AppDatabase database = AppDatabase.getInstance(this.context);
+        trackDao = database.trackDao();
+        playlistDao = database.playlistDao();
+    }
+
+    public void exportBackup(Uri treeUri, Listener listener) {
+        executor.execute(() -> {
+            try {
+                doExport(treeUri, listener);
+                mainHandler.post(() -> listener.onComplete("Экспорт завершён"));
+            } catch (Exception exception) {
+                mainHandler.post(() -> listener.onError(message(exception)));
+            }
+        });
+    }
+
+    public void importBackup(Uri treeUri, Listener listener) {
+        executor.execute(() -> {
+            try {
+                doImport(treeUri, listener);
+                mainHandler.post(() -> listener.onComplete("Импорт завершён"));
+            } catch (Exception exception) {
+                mainHandler.post(() -> listener.onError(message(exception)));
+            }
+        });
+    }
+
+    private void doExport(Uri treeUri, Listener listener) throws IOException, JSONException {
+        notifyProgress(listener, "Подготовка копии", 0, 1);
+        DocumentFile tree = DocumentFile.fromTreeUri(context, treeUri);
+        if (tree == null) {
+            throw new IOException("Не удалось открыть выбранную папку");
+        }
+
+        DocumentFile oldBackup = tree.findFile(BACKUP_DIR);
+        if (oldBackup != null) {
+            oldBackup.delete();
+        }
+        DocumentFile backupRoot = tree.createDirectory(BACKUP_DIR);
+        if (backupRoot == null) {
+            throw new IOException("Не удалось создать папку " + BACKUP_DIR);
+        }
+        DocumentFile musicDir = backupRoot.createDirectory("music");
+        DocumentFile lyricsDir = backupRoot.createDirectory("lyrics");
+        if (musicDir == null || lyricsDir == null) {
+            throw new IOException("Не удалось создать каталоги копии");
+        }
+
+        List<Track> allTracks = trackDao.getAllSync();
+        List<Track> tracks = new ArrayList<>();
+        for (Track track : allTracks) {
+            if (!track.missing && !track.ignored) {
+                tracks.add(track);
+            }
+        }
+
+        Map<Long, String> backupPathByTrackId = new HashMap<>();
+        Set<String> usedNames = new HashSet<>();
+        JSONArray tracksJson = new JSONArray();
+        int total = tracks.size() + 3;
+        int progress = 0;
+
+        for (Track track : tracks) {
+            String fileName = uniqueFileName(track.displayName, track.id, usedNames);
+            String mimeType = mimeTypeFor(track.mimeType, fileName);
+            DocumentFile target = musicDir.createFile(mimeType, fileName);
+            if (target == null) {
+                throw new IOException("Не удалось создать файл " + fileName);
+            }
+            copyContentToDocument(Uri.parse(track.contentUri), target);
+            String backupPath = "music/" + fileName;
+            backupPathByTrackId.put(track.id, backupPath);
+
+            JSONObject item = new JSONObject();
+            item.put("backupPath", backupPath);
+            item.put("displayName", track.displayName);
+            item.put("mimeType", track.mimeType);
+            item.put("title", track.title);
+            item.put("artist", track.artist);
+            item.put("album", track.album);
+            item.put("favorite", track.favorite);
+            item.put("category", track.category);
+            item.put("categoryManual", track.categoryManual);
+            item.put("duration", track.duration);
+            item.put("dateAdded", track.dateAdded);
+            item.put("dateModified", track.dateModified);
+            item.put("size", track.size);
+            tracksJson.put(item);
+
+            progress++;
+            notifyProgress(listener, "Копирование музыки", progress, total);
+        }
+
+        JSONArray playlistsJson = new JSONArray();
+        for (Playlist playlist : playlistDao.getAllSync()) {
+            JSONArray refs = new JSONArray();
+            for (PlaylistTrack playlistTrack : playlistDao.getTracksForPlaylistSync(playlist.id)) {
+                String backupPath = backupPathByTrackId.get(playlistTrack.trackId);
+                if (backupPath != null) {
+                    refs.put(backupPath);
+                }
+            }
+            JSONObject item = new JSONObject();
+            item.put("name", playlist.name);
+            item.put("createdAt", playlist.createdAt);
+            item.put("updatedAt", playlist.updatedAt);
+            item.put("tracks", refs);
+            playlistsJson.put(item);
+        }
+
+        JSONObject settings = new JSONObject();
+        JSONArray ignored = new JSONArray();
+        for (String extension : settingsRepository.getIgnoredExtensions()) {
+            ignored.put(extension);
+        }
+        settings.put("ignoredExtensions", ignored);
+        settings.put("notificationTimeoutMinutes",
+                settingsRepository.getNotificationTimeoutMinutes());
+
+        JSONObject root = new JSONObject();
+        root.put("version", BACKUP_VERSION);
+        root.put("appVersion", BuildConfig.VERSION_NAME);
+        root.put("createdAt", System.currentTimeMillis());
+        root.put("settings", settings);
+        root.put("tracks", tracksJson);
+        root.put("playlists", playlistsJson);
+        root.put("lyrics", new JSONArray());
+
+        writeText(backupRoot, "backup.json", "application/json", root.toString(2));
+        writeText(
+                backupRoot,
+                "README.txt",
+                "text/plain",
+                "Резервная копия MusicPlayer.\n\n"
+                        + "music/ — аудиофайлы.\n"
+                        + "lyrics/ — тексты, если они уже сохранены.\n"
+                        + "backup.json — настройки, избранное, категории и плейлисты.\n\n"
+                        + "Импорт: MusicPlayer -> Настройки -> Импорт из копии, "
+                        + "затем выбрать эту папку.\n"
+        );
+        writeText(backupRoot, ".nomedia", "application/octet-stream", "");
+        progress = total;
+        notifyProgress(listener, "Готово", progress, total);
+    }
+
+    private void doImport(Uri treeUri, Listener listener) throws IOException, JSONException {
+        notifyProgress(listener, "Чтение копии", 0, 1);
+        DocumentFile root = DocumentFile.fromTreeUri(context, treeUri);
+        if (root == null) {
+            throw new IOException("Не удалось открыть выбранную папку");
+        }
+        if (root.findFile("backup.json") == null) {
+            DocumentFile nested = root.findFile(BACKUP_DIR);
+            if (nested != null && nested.findFile("backup.json") != null) {
+                root = nested;
+            }
+        }
+        DocumentFile backupJsonFile = root.findFile("backup.json");
+        if (backupJsonFile == null) {
+            throw new IOException("В выбранной папке нет backup.json");
+        }
+        JSONObject rootJson = new JSONObject(readText(backupJsonFile));
+        int version = rootJson.optInt("version", 0);
+        if (version != BACKUP_VERSION) {
+            throw new IOException("Неподдерживаемая версия копии: " + version);
+        }
+
+        JSONObject settingsJson = rootJson.optJSONObject("settings");
+        if (settingsJson != null) {
+            JSONArray ignored = settingsJson.optJSONArray("ignoredExtensions");
+            if (ignored != null) {
+                StringBuilder csv = new StringBuilder();
+                for (int i = 0; i < ignored.length(); i++) {
+                    if (i > 0) {
+                        csv.append(", ");
+                    }
+                    csv.append(ignored.optString(i));
+                }
+                settingsRepository.setIgnoredExtensions(csv.toString());
+            }
+            settingsRepository.setNotificationTimeoutMinutes(
+                    settingsJson.optInt("notificationTimeoutMinutes", 0)
+            );
+        }
+
+        DocumentFile musicDir = root.findFile("music");
+        JSONArray tracksJson = rootJson.optJSONArray("tracks");
+        if (musicDir == null || tracksJson == null) {
+            throw new IOException("В копии нет папки music или списка треков");
+        }
+
+        Map<String, Long> mediaIdByBackupPath = new HashMap<>();
+        int total = tracksJson.length() + 2;
+        int progress = 0;
+        for (int i = 0; i < tracksJson.length(); i++) {
+            JSONObject item = tracksJson.optJSONObject(i);
+            if (item == null) {
+                continue;
+            }
+            String backupPath = item.optString("backupPath");
+            String fileName = backupPath.startsWith("music/")
+                    ? backupPath.substring("music/".length())
+                    : backupPath;
+            DocumentFile source = musicDir.findFile(fileName);
+            if (source == null) {
+                throw new IOException("В копии нет файла " + fileName);
+            }
+            long mediaId = insertIntoMediaStore(source, item, fileName);
+            mediaIdByBackupPath.put(backupPath, mediaId);
+            progress++;
+            notifyProgress(listener, "Копирование музыки в библиотеку", progress, total);
+        }
+
+        notifyProgress(listener, "Обновление библиотеки", progress, total);
+        List<Track> tracks = trackRepository.scanNow();
+        if (tracks == null) {
+            throw new IOException("Не удалось обновить библиотеку");
+        }
+        Map<Long, Track> trackByMediaId = new HashMap<>();
+        for (Track track : tracks) {
+            trackByMediaId.put(track.mediaId, track);
+        }
+
+        Map<String, Track> importedTracks = new HashMap<>();
+        JSONArray importedArray = rootJson.optJSONArray("tracks");
+        if (importedArray != null) {
+            for (int i = 0; i < importedArray.length(); i++) {
+                JSONObject item = importedArray.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                String backupPath = item.optString("backupPath");
+                Long mediaId = mediaIdByBackupPath.get(backupPath);
+                if (mediaId == null) {
+                    continue;
+                }
+                Track track = trackByMediaId.get(mediaId);
+                if (track == null) {
+                    continue;
+                }
+                track.favorite = item.optBoolean("favorite", false);
+                track.category = item.optInt("category", Track.CATEGORY_MUSIC);
+                track.categoryManual = item.optBoolean("categoryManual", false);
+                trackDao.update(track);
+                importedTracks.put(backupPath, track);
+            }
+        }
+
+        JSONArray playlistsJson = rootJson.optJSONArray("playlists");
+        if (playlistsJson != null) {
+            for (int i = 0; i < playlistsJson.length(); i++) {
+                JSONObject item = playlistsJson.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                String name = item.optString("name", "Плейлист");
+                Playlist playlist = playlistDao.getByNameSync(name);
+                if (playlist == null) {
+                    playlist = new Playlist();
+                    playlist.name = name;
+                    playlist.createdAt = item.optLong("createdAt", System.currentTimeMillis());
+                    playlist.updatedAt = item.optLong("updatedAt", System.currentTimeMillis());
+                    playlist.id = playlistDao.insert(playlist);
+                }
+                JSONArray refs = item.optJSONArray("tracks");
+                if (refs == null) {
+                    continue;
+                }
+                int position = 0;
+                for (int j = 0; j < refs.length(); j++) {
+                    Track track = importedTracks.get(refs.optString(j));
+                    if (track == null) {
+                        continue;
+                    }
+                    PlaylistTrack playlistTrack = new PlaylistTrack();
+                    playlistTrack.playlistId = playlist.id;
+                    playlistTrack.trackId = track.id;
+                    playlistTrack.position = position++;
+                    playlistTrack.addedAt = System.currentTimeMillis();
+                    playlistDao.insertTrack(playlistTrack);
+                }
+                playlistDao.touch(playlist.id, System.currentTimeMillis());
+            }
+        }
+        progress = total;
+        notifyProgress(listener, "Готово", progress, total);
+    }
+
+    private void notifyProgress(Listener listener, String message, int current, int total) {
+        mainHandler.post(() -> listener.onProgress(message, current, total));
+    }
+
+    private long insertIntoMediaStore(
+            DocumentFile source,
+            JSONObject item,
+            String fallbackName
+    ) throws IOException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            throw new IOException("Импорт музыки поддерживается на Android 10 и новее");
+        }
+        String displayName = item.optString("displayName", fallbackName);
+        String mimeType = mimeTypeFor(item.optString("mimeType"), displayName);
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Audio.Media.DISPLAY_NAME, displayName);
+        values.put(MediaStore.Audio.Media.MIME_TYPE, mimeType);
+        values.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/");
+        values.put(MediaStore.Audio.Media.IS_PENDING, 1);
+
+        Uri targetUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+        if (targetUri == null) {
+            throw new IOException("Не удалось создать файл " + displayName);
+        }
+
+        try (InputStream in = resolver.openInputStream(source.getUri());
+             OutputStream out = resolver.openOutputStream(targetUri)) {
+            if (in == null || out == null) {
+                throw new IOException("Не удалось открыть поток для " + displayName);
+            }
+            copy(in, out);
+        } catch (IOException exception) {
+            resolver.delete(targetUri, null, null);
+            throw exception;
+        }
+
+        ContentValues ready = new ContentValues();
+        ready.put(MediaStore.Audio.Media.IS_PENDING, 0);
+        resolver.update(targetUri, ready, null, null);
+        return ContentUris.parseId(targetUri);
+    }
+
+    private void copyContentToDocument(Uri sourceUri, DocumentFile target)
+            throws IOException {
+        try (InputStream in = resolver.openInputStream(sourceUri);
+             OutputStream out = resolver.openOutputStream(target.getUri())) {
+            if (in == null || out == null) {
+                throw new IOException("Не удалось открыть поток для " + target.getName());
+            }
+            copy(in, out);
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[16 * 1024];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+        }
+        out.flush();
+    }
+
+    private void writeText(
+            DocumentFile parent,
+            String name,
+            String mimeType,
+            String text
+    ) throws IOException {
+        DocumentFile existing = parent.findFile(name);
+        if (existing != null) {
+            existing.delete();
+        }
+        DocumentFile target = parent.createFile(mimeType, name);
+        if (target == null) {
+            throw new IOException("Не удалось создать " + name);
+        }
+        try (OutputStream out = resolver.openOutputStream(target.getUri())) {
+            if (out == null) {
+                throw new IOException("Не удалось записать " + name);
+            }
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+    }
+
+    private String readText(DocumentFile file) throws IOException {
+        try (InputStream in = resolver.openInputStream(file.getUri());
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            if (in == null) {
+                throw new IOException("Не удалось прочитать " + file.getName());
+            }
+            copy(in, out);
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    private static String uniqueFileName(String displayName, long trackId, Set<String> used) {
+        String name = displayName == null ? "" : displayName.trim();
+        if (name.isEmpty()) {
+            name = "track-" + trackId;
+        }
+        name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        String base = name;
+        String extension = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            base = name.substring(0, dot);
+            extension = name.substring(dot);
+        }
+        String candidate = base + extension;
+        int counter = 1;
+        while (!used.add(candidate.toLowerCase(Locale.ROOT))) {
+            candidate = base + " (" + counter + ")" + extension;
+            counter++;
+        }
+        return candidate;
+    }
+
+    private static String mimeTypeFor(String declared, String fileName) {
+        if (declared != null && !declared.trim().isEmpty() && declared.contains("/")) {
+            return declared;
+        }
+        int dot = fileName.lastIndexOf('.');
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            String extension = fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            if (mime != null) {
+                return mime;
+            }
+        }
+        return "audio/mpeg";
+    }
+
+    private static String message(Exception exception) {
+        String text = exception.getMessage();
+        return text == null || text.trim().isEmpty()
+                ? "Ошибка резервной копии"
+                : text;
+    }
+}

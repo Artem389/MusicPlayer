@@ -19,6 +19,15 @@ public interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE")
     LiveData<List<Playlist>> observePlaylistList();
 
+    @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE")
+    List<Playlist> getAllSync();
+
+    @Query("SELECT * FROM playlists WHERE name = :name LIMIT 1")
+    Playlist getByNameSync(String name);
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    List<PlaylistTrack> getTracksForPlaylistSync(long playlistId);
+
     @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
     Playlist getById(long playlistId);
 
