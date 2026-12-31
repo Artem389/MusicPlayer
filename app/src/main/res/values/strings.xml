@@ -16,8 +16,9 @@
     <string name="settings_ignored_hint">Например: mp3, wav, m4a</string>
     <string name="settings_ignored_note">Файлы с этими расширениями не попадут в библиотеку. Расширения указываются через запятую, без точки.</string>
     <string name="settings_move_other_title">Перенос в «Прочие» по имени файла</string>
-    <string name="settings_move_other_hint">Например: remix, live</string>
-    <string name="settings_move_other_note">Файлы, в имени которых есть эта строка, при сканировании попадут в «Прочие». Регистр не важен. Пустое поле отключает правило.</string>
+    <string name="settings_move_other_hint">Например: remix, live, 2019</string>
+    <string name="settings_move_other_note">Файлы, в имени которых есть хотя бы одна из указанных строк, при сканировании попадут в «Прочие». Несколько строк разделяйте запятой, точкой с запятой или переносом строки. Регистр не важен, цифры и символы учитываются как есть. Пустое поле отключает правило.</string>
+    <string name="settings_move_other_error_empty">Введите хотя бы одну строку или очистите поле.</string>
     <string name="save">Сохранить</string>
     <string name="saved">Настройки сохранены</string>
     <string name="track_not_found">Трек не найден</string>

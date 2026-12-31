@@ -35,6 +35,7 @@ public class TrackRepository {
     private final SettingsRepository settingsRepository;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean scanning = new AtomicBoolean(false);
+    private final AtomicBoolean scanQueued = new AtomicBoolean(false);
     private final MutableLiveData<Boolean> scanningLiveData = new MutableLiveData<>(false);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile long lastScanAt;
@@ -148,23 +149,34 @@ public class TrackRepository {
             return;
         }
         if (!scanning.compareAndSet(false, true)) {
+            // Настройки могли измениться, пока идёт скан. Не теряем повторный
+            // запрос: выполним его сразу после текущего с актуальными правилами.
+            if (force) {
+                scanQueued.set(true);
+            }
             return;
         }
         lastScanAt = now;
         scanningLiveData.postValue(true);
         executor.execute(() -> {
             try {
-                Set<String> ignoredExtensions = settingsRepository.getIgnoredExtensions();
-                String moveToOtherPattern = settingsRepository.getMoveToOtherPattern();
-                List<Track> scanned = audioScanner.scan(ignoredExtensions, moveToOtherPattern);
-                if (scanned == null) {
-                    return;
-                }
-                Log.d("TrackRepository", "Applying scan, tracks=" + scanned.size());
-                applyScan(scanned, ignoredExtensions, moveToOtherPattern);
+                do {
+                    scanQueued.set(false);
+                    Set<String> ignoredExtensions = settingsRepository.getIgnoredExtensions();
+                    String moveToOtherPattern = settingsRepository.getMoveToOtherPattern();
+                    List<Track> scanned = audioScanner.scan(ignoredExtensions, moveToOtherPattern);
+                    if (scanned == null) {
+                        continue;
+                    }
+                    Log.d("TrackRepository", "Applying scan, tracks=" + scanned.size());
+                    applyScan(scanned, ignoredExtensions, moveToOtherPattern);
+                } while (scanQueued.get());
             } finally {
                 scanning.set(false);
                 scanningLiveData.postValue(false);
+                if (scanQueued.getAndSet(false)) {
+                    scanInternal(true);
+                }
             }
         });
     }

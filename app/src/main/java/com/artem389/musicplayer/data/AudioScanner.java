@@ -342,16 +342,37 @@ public class AudioScanner {
         return new String[]{artist, title};
     }
 
+    /**
+     * Правило переноса в «Прочие»: одно или несколько условий через запятую,
+     * точку с запятой или перевод строки. Условия ищутся как часть имени файла
+     * без учёта регистра и диакритики. Специальные символы не являются
+     * регулярным выражением, а цифры и знаки учитываются буквально.
+     */
     public static boolean matchesMoveRule(String displayName, String pattern) {
         if (displayName == null || pattern == null) {
             return false;
         }
-        String needle = pattern.trim();
-        if (needle.isEmpty()) {
-            return false;
+        String name = normalize(displayName);
+        for (String term : moveRuleTerms(pattern)) {
+            if (name.contains(normalize(term))) {
+                return true;
+            }
         }
-        return displayName.toLowerCase(Locale.ROOT)
-                .contains(needle.toLowerCase(Locale.ROOT));
+        return false;
+    }
+
+    public static List<String> moveRuleTerms(String pattern) {
+        List<String> terms = new ArrayList<>();
+        if (pattern == null) {
+            return terms;
+        }
+        for (String part : pattern.split("[,;\\r\\n]+")) {
+            String term = part.trim();
+            if (!term.isEmpty()) {
+                terms.add(term);
+            }
+        }
+        return terms;
     }
 
     private static String parentPath(String path) {

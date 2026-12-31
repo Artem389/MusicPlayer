@@ -24,6 +24,7 @@ import com.artem389.musicplayer.BuildConfig;
 import com.artem389.musicplayer.MusicPlayerApp;
 import com.artem389.musicplayer.R;
 import com.artem389.musicplayer.StatisticsActivity;
+import com.artem389.musicplayer.data.AudioScanner;
 import com.artem389.musicplayer.data.BackupManager;
 import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.UpdateManager;
@@ -101,6 +102,14 @@ public class SettingsFragment extends Fragment {
             String movePattern = binding.moveToOtherPattern.getText() == null
                     ? ""
                     : binding.moveToOtherPattern.getText().toString();
+            if (!movePattern.trim().isEmpty()
+                    && AudioScanner.moveRuleTerms(movePattern).isEmpty()) {
+                binding.moveOtherInputLayout.setError(
+                        getString(R.string.settings_move_other_error_empty)
+                );
+                return;
+            }
+            binding.moveOtherInputLayout.setError(null);
             settingsRepository.setIgnoredExtensions(raw);
             settingsRepository.setMoveToOtherPattern(movePattern);
             Toast.makeText(requireContext(), R.string.saved, Toast.LENGTH_SHORT).show();

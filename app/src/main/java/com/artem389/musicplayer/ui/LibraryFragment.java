@@ -178,6 +178,10 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         adapter = new TrackAdapter(this, CoverLoader.get(requireContext()));
         binding.tracksList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.tracksList.setAdapter(adapter);
+        binding.swipeRefresh.setColorSchemeResources(R.color.accent);
+        binding.swipeRefresh.setOnChildScrollUpCallback((parent, child) ->
+                binding.tracksList.canScrollVertically(-1));
+        binding.swipeRefresh.setOnRefreshListener(this::refreshLibrary);
 
         binding.tabs.addTab(binding.tabs.newTab());
         binding.tabs.addTab(binding.tabs.newTab());
@@ -220,6 +224,9 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             boolean visible = Boolean.TRUE.equals(scanning);
             if (scanningMenuItem != null) {
                 scanningMenuItem.setVisible(visible);
+            }
+            if (!visible && binding != null) {
+                binding.swipeRefresh.setRefreshing(false);
             }
             updateEmptyState();
         });
@@ -503,6 +510,15 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         audioPermissionLauncher.launch(requiredAudioPermission());
     }
 
+    private void refreshLibrary() {
+        if (!hasAudioPermission()) {
+            binding.swipeRefresh.setRefreshing(false);
+            requestAudioPermission();
+            return;
+        }
+        viewModel.rescan();
+    }
+
     private void updateEmptyState() {
         if (binding == null || adapter == null) {
             return;
@@ -714,22 +730,32 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private void showPath(Track track) {
         String path = (track.relativePath == null ? "" : track.relativePath) + track.displayName;
         String message = path + "\n\n" + track.contentUri;
-        new MaterialAlertDialogBuilder(requireContext())
+        View actions = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_path_actions, null);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.path_title)
                 .setMessage(message)
-                .setPositiveButton(R.string.copy_path, (dialog, which) -> {
-                    ClipboardManager clipboard = (ClipboardManager) requireContext()
-                            .getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText("path", path));
-                        Toast.makeText(requireContext(), R.string.path_copied, Toast.LENGTH_SHORT)
-                                .show();
-                    }
-                })
-                .setNeutralButton(R.string.open_in_explorer,
-                        (dialog, which) -> openInExplorer(track))
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+                .setView(actions)
+                .create();
+        actions.findViewById(R.id.openInExplorerAction).setOnClickListener(view -> {
+            dialog.dismiss();
+            openInExplorer(track);
+        });
+        actions.findViewById(R.id.copyPathAction).setOnClickListener(view -> {
+            dialog.dismiss();
+            copyPath(path);
+        });
+        actions.findViewById(R.id.cancelPathAction).setOnClickListener(view -> dialog.dismiss());
+        dialog.show();
+    }
+
+    private void copyPath(String path) {
+        ClipboardManager clipboard = (ClipboardManager) requireContext()
+                .getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("path", path));
+            Toast.makeText(requireContext(), R.string.path_copied, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openInExplorer(Track track) {
