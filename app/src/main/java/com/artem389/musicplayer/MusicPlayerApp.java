@@ -6,6 +6,7 @@ import com.artem389.musicplayer.data.BackupManager;
 import com.artem389.musicplayer.data.LyricsRepository;
 import com.artem389.musicplayer.data.PlaylistRepository;
 import com.artem389.musicplayer.data.SettingsRepository;
+import com.artem389.musicplayer.data.StatisticsRepository;
 import com.artem389.musicplayer.data.TrackRepository;
 
 public class MusicPlayerApp extends Application {
@@ -14,6 +15,7 @@ public class MusicPlayerApp extends Application {
     private SettingsRepository settingsRepository;
     private BackupManager backupManager;
     private LyricsRepository lyricsRepository;
+    private StatisticsRepository statisticsRepository;
 
     @Override
     public void onCreate() {
@@ -23,6 +25,7 @@ public class MusicPlayerApp extends Application {
         settingsRepository = new SettingsRepository(this);
         backupManager = new BackupManager(this);
         lyricsRepository = new LyricsRepository(this);
+        statisticsRepository = new StatisticsRepository(this);
     }
 
     public TrackRepository getTrackRepository() {
@@ -43,5 +46,9 @@ public class MusicPlayerApp extends Application {
 
     public LyricsRepository getLyricsRepository() {
         return lyricsRepository;
+    }
+
+    public StatisticsRepository getStatisticsRepository() {
+        return statisticsRepository;
     }
 }

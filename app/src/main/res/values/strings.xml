@@ -39,6 +39,22 @@
     <string name="wave">Волна</string>
     <string name="wave_started">Волна запущена</string>
     <string name="wave_empty">Нет треков для Волны</string>
+    <string name="statistics_title">Статистика</string>
+    <string name="statistics_open">Открыть статистику</string>
+    <string name="statistics_privacy">Статистика хранится только на этом устройстве.</string>
+    <string name="statistics_empty">Пока нет данных. Запустите треки или «Волну».</string>
+    <string name="statistics_plays">Прослушиваний</string>
+    <string name="statistics_skips">Пропусков</string>
+    <string name="statistics_tracks_with_history">Треков с историей</string>
+    <string name="statistics_favorites">Избранных</string>
+    <string name="statistics_top_artist">Любимый исполнитель</string>
+    <string name="statistics_top_genre">Любимый жанр</string>
+    <string name="statistics_none">Нет данных</string>
+    <string name="statistics_top_tracks">Чаще всего слушаете</string>
+    <string name="statistics_recent">Недавно слушали</string>
+    <string name="statistics_skipped">Часто пропускаете</string>
+    <string name="statistics_today">сегодня, %1$s</string>
+    <string name="statistics_yesterday">вчера, %1$s</string>
     <string name="filter">Фильтры</string>
     <string name="filter_favorites">Только избранные</string>
     <string name="filter_sort">Сортировка</string>
@@ -133,6 +149,20 @@
         <item quantity="few">%1$d трека</item>
         <item quantity="many">%1$d треков</item>
         <item quantity="other">%1$d треков</item>
+    </plurals>
+
+    <plurals name="statistics_plays_count">
+        <item quantity="one">%1$d прослушивание</item>
+        <item quantity="few">%1$d прослушивания</item>
+        <item quantity="many">%1$d прослушиваний</item>
+        <item quantity="other">%1$d прослушиваний</item>
+    </plurals>
+
+    <plurals name="statistics_skips_count">
+        <item quantity="one">%1$d пропуск</item>
+        <item quantity="few">%1$d пропуска</item>
+        <item quantity="many">%1$d пропусков</item>
+        <item quantity="other">%1$d пропусков</item>
     </plurals>
 
     <string-array name="notification_timeout_labels">

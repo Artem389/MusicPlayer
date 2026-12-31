@@ -300,6 +300,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         binding.miniPlayer.setVisibility(android.view.View.VISIBLE);
+        binding.miniWaveBadge.setVisibility(
+                PlaybackHelper.isWaveItem(item) ? android.view.View.VISIBLE : android.view.View.GONE
+        );
         MediaMetadata metadata = item.mediaMetadata;
         CharSequence title = metadata.title;
         CharSequence artist = metadata.artist;

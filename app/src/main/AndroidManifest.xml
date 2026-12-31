@@ -42,6 +42,10 @@
             android:name=".LyricsActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".StatisticsActivity"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

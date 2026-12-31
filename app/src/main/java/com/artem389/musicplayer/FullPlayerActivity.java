@@ -28,6 +28,7 @@ import com.artem389.musicplayer.data.LrcParser;
 import com.artem389.musicplayer.data.Lyrics;
 import com.artem389.musicplayer.data.LyricsRepository;
 import com.artem389.musicplayer.databinding.ActivityFullPlayerBinding;
+import com.artem389.musicplayer.playback.PlaybackHelper;
 import com.artem389.musicplayer.playback.PlaybackService;
 import com.google.common.util.concurrent.ListenableFuture;
 
@@ -175,12 +176,16 @@ public class FullPlayerActivity extends AppCompatActivity {
         if (item == null) {
             binding.title.setText(R.string.no_track);
             binding.artist.setText("");
+            binding.waveBadge.setVisibility(View.GONE);
             binding.playPause.setImageResource(R.drawable.ic_play);
             clearLyrics();
             return;
         }
 
         loadLyricsForCurrent(item);
+        binding.waveBadge.setVisibility(
+                PlaybackHelper.isWaveItem(item) ? View.VISIBLE : View.GONE
+        );
         MediaMetadata metadata = item.mediaMetadata;
         binding.title.setText(metadata.title == null ? getString(R.string.playing) : metadata.title);
         binding.artist.setText(metadata.artist == null ? "" : metadata.artist);

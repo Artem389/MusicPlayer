@@ -23,6 +23,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.artem389.musicplayer.BuildConfig;
 import com.artem389.musicplayer.MusicPlayerApp;
 import com.artem389.musicplayer.R;
+import com.artem389.musicplayer.StatisticsActivity;
 import com.artem389.musicplayer.data.BackupManager;
 import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.UpdateManager;
@@ -88,6 +89,9 @@ public class SettingsFragment extends Fragment {
         binding.exportButton.setOnClickListener(v -> exportTreeLauncher.launch(null));
         binding.importButton.setOnClickListener(v -> importTreeLauncher.launch(null));
         binding.checkUpdatesButton.setOnClickListener(v -> checkForUpdates());
+        binding.statisticsButton.setOnClickListener(v ->
+                startActivity(new Intent(requireContext(), StatisticsActivity.class))
+        );
 
         binding.saveButton.setOnClickListener(v -> {
             String raw = binding.ignoredExtensions.getText() == null
