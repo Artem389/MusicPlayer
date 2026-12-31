@@ -28,6 +28,7 @@ import com.artem389.musicplayer.MainActivity;
 import com.artem389.musicplayer.R;
 import com.artem389.musicplayer.data.CoverLoader;
 import com.artem389.musicplayer.data.LibraryQuery;
+import com.artem389.musicplayer.data.Playlist;
 import com.artem389.musicplayer.data.Track;
 import com.artem389.musicplayer.databinding.FragmentLibraryBinding;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -51,6 +52,7 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
     private TrackAdapter adapter;
     private int lastTrackCount;
     private List<String> authors = new ArrayList<>();
+    private List<Playlist> playlists = new ArrayList<>();
     private static boolean permissionRequested;
 
     private final ActivityResultLauncher<String> audioPermissionLauncher =
@@ -133,6 +135,9 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         });
         viewModel.getAuthors().observe(getViewLifecycleOwner(), values -> {
             authors = values == null ? new ArrayList<>() : new ArrayList<>(values);
+        });
+        viewModel.getPlaylists().observe(getViewLifecycleOwner(), values -> {
+            playlists = values == null ? new ArrayList<>() : new ArrayList<>(values);
         });
 
         if (!hasAudioPermission() && !permissionRequested) {
@@ -445,12 +450,42 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             actions.add(getString(R.string.hide_track));
             categories.add(Track.CATEGORY_HIDDEN);
         }
+        actions.add(getString(R.string.add_to_playlist));
+        categories.add(-1);
 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(track.title)
                 .setItems(actions.toArray(new CharSequence[0]), (dialog, which) -> {
                     int category = categories.get(which);
-                    viewModel.moveToCategory(track, category);
+                    if (category == -1) {
+                        showAddToPlaylistDialog(track);
+                    } else {
+                        viewModel.moveToCategory(track, category);
+                    }
+                })
+                .show();
+    }
+
+    private void showAddToPlaylistDialog(Track track) {
+        if (playlists.isEmpty()) {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.no_playlists)
+                    .setMessage(R.string.no_playlists_hint)
+                    .setPositiveButton(R.string.cancel, null)
+                    .show();
+            return;
+        }
+
+        CharSequence[] names = new CharSequence[playlists.size()];
+        for (int i = 0; i < playlists.size(); i++) {
+            names[i] = playlists.get(i).name;
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.add_to_playlist)
+                .setItems(names, (dialog, which) -> {
+                    viewModel.addToPlaylist(playlists.get(which).id, track.id);
+                    Toast.makeText(requireContext(), R.string.added_to_playlist, Toast.LENGTH_SHORT)
+                            .show();
                 })
                 .show();
     }

@@ -10,6 +10,8 @@ import androidx.lifecycle.Transformations;
 
 import com.artem389.musicplayer.MusicPlayerApp;
 import com.artem389.musicplayer.data.LibraryQuery;
+import com.artem389.musicplayer.data.Playlist;
+import com.artem389.musicplayer.data.PlaylistRepository;
 import com.artem389.musicplayer.data.Track;
 import com.artem389.musicplayer.data.TrackRepository;
 
@@ -17,6 +19,7 @@ import java.util.List;
 
 public class LibraryViewModel extends AndroidViewModel {
     private final TrackRepository repository;
+    private final PlaylistRepository playlistRepository;
     private final MutableLiveData<LibraryQuery> libraryQuery =
             new MutableLiveData<>(new LibraryQuery());
     private final LiveData<List<Track>> tracks;
@@ -24,11 +27,16 @@ public class LibraryViewModel extends AndroidViewModel {
     public LibraryViewModel(@NonNull Application application) {
         super(application);
         repository = ((MusicPlayerApp) application).getTrackRepository();
+        playlistRepository = ((MusicPlayerApp) application).getPlaylistRepository();
         tracks = Transformations.switchMap(libraryQuery, repository::observeFiltered);
     }
 
     public LiveData<List<Track>> getTracks() {
         return tracks;
+    }
+
+    public LiveData<List<Playlist>> getPlaylists() {
+        return playlistRepository.observePlaylistList();
     }
 
     public LiveData<List<String>> getAuthors() {
@@ -128,5 +136,9 @@ public class LibraryViewModel extends AndroidViewModel {
 
     public void moveToCategory(Track track, int category) {
         repository.setCategory(track.id, category);
+    }
+
+    public void addToPlaylist(long playlistId, long trackId) {
+        playlistRepository.addTrack(playlistId, trackId);
     }
 }

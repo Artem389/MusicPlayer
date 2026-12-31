@@ -61,6 +61,28 @@
     <string name="range_invalid">Дата окончания раньше даты начала</string>
     <string name="settings_notification_title">Скрытие панели уведомлений</string>
     <string name="settings_notification_note">После паузы и ухода приложения в фон панель исчезнет через выбранное время. «Не скрывать» оставляет её.</string>
+    <string name="playlist_actions">Действия с плейлистом</string>
+    <string name="new_playlist">Новый плейлист</string>
+    <string name="playlist_name">Название</string>
+    <string name="create">Создать</string>
+    <string name="cancel">Отмена</string>
+    <string name="delete_playlist">Удалить плейлист</string>
+    <string name="delete_playlist_confirm">Удалить плейлист «%1$s»?</string>
+    <string name="delete">Удалить</string>
+    <string name="remove_from_playlist">Убрать из плейлиста</string>
+    <string name="add_to_playlist">Добавить в плейлист</string>
+    <string name="added_to_playlist">Добавлено в плейлист</string>
+    <string name="no_playlists">Плейлистов пока нет</string>
+    <string name="no_playlists_hint">Создайте плейлист на вкладке «Плейлисты».</string>
+    <string name="playlist_empty">В плейлисте пока нет треков</string>
+    <string name="playlist_track_count">%1$d</string>
+
+    <plurals name="playlist_tracks">
+        <item quantity="one">%1$d трек</item>
+        <item quantity="few">%1$d трека</item>
+        <item quantity="many">%1$d треков</item>
+        <item quantity="other">%1$d треков</item>
+    </plurals>
 
     <string-array name="notification_timeout_labels">
         <item>Не скрывать</item>
