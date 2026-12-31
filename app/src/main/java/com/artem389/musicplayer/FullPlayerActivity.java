@@ -84,6 +84,17 @@ public class FullPlayerActivity extends AppCompatActivity {
     }
 
     private void connectController() {
+        if (controller != null && controller.isConnected()) {
+            return;
+        }
+        if (controllerFuture != null && !controllerFuture.isDone()) {
+            return;
+        }
+        if (controller != null) {
+            controller.removeListener(playerListener);
+            controller.release();
+            controller = null;
+        }
         SessionToken sessionToken = new SessionToken(
                 this,
                 new ComponentName(this, PlaybackService.class)
@@ -211,6 +222,10 @@ public class FullPlayerActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        AppVisibility.onActivityStarted();
+        if (controller == null || !controller.isConnected()) {
+            connectController();
+        }
         progressHandler.removeCallbacks(progressRunnable);
         progressHandler.post(progressRunnable);
         updateUi();
@@ -218,6 +233,7 @@ public class FullPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        AppVisibility.onActivityStopped();
         progressHandler.removeCallbacks(progressRunnable);
         super.onStop();
     }

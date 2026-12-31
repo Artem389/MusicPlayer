@@ -59,4 +59,15 @@
     <string name="date_custom">Указать диапазон...</string>
     <string name="filter_reset">Сбросить фильтры</string>
     <string name="range_invalid">Дата окончания раньше даты начала</string>
+    <string name="settings_notification_title">Скрытие панели уведомлений</string>
+    <string name="settings_notification_note">После паузы и ухода приложения в фон панель исчезнет через выбранное время. «Не скрывать» оставляет её.</string>
+
+    <string-array name="notification_timeout_labels">
+        <item>Не скрывать</item>
+        <item>1 минута</item>
+        <item>5 минут</item>
+        <item>15 минут</item>
+        <item>30 минут</item>
+        <item>60 минут</item>
+    </string-array>
 </resources>
