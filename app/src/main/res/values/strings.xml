@@ -134,6 +134,7 @@
     <string name="lyrics_file_error">Не удалось прочитать файл</string>
     <string name="lyrics_source_lrclib">Источник: LRCLIB</string>
     <string name="lyrics_source_lrc">Источник: файл LRC</string>
+    <string name="lyrics_source_tag">Источник: встроенный тег</string>
     <string name="lyrics_loading">Ищу текст…</string>
     <string name="lyrics_saved">Текст сохранён</string>
     <string name="lyrics_artist_unknown">Неизвестный исполнитель</string>

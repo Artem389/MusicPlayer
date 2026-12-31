@@ -257,6 +257,9 @@ public class FullPlayerActivity extends AppCompatActivity {
         lyricsLiveData = lyricsRepository.observe(trackId);
         lyricsObserver = this::onLyricsChanged;
         lyricsLiveData.observe(this, lyricsObserver);
+        lyricsRepository.loadEmbedded(trackId, (lyrics, error) -> {
+            // LiveData обновится после сохранения встроенного текста.
+        });
     }
 
     private void clearLyrics() {
@@ -386,6 +389,9 @@ public class FullPlayerActivity extends AppCompatActivity {
         }
         if ("lrc".equals(source)) {
             return getString(R.string.lyrics_source_lrc);
+        }
+        if ("tag".equals(source)) {
+            return getString(R.string.lyrics_source_tag);
         }
         return "";
     }

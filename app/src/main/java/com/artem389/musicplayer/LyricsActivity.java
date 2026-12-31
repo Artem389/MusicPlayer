@@ -61,6 +61,9 @@ public class LyricsActivity extends AppCompatActivity {
 
         lyricsRepository = ((MusicPlayerApp) getApplication()).getLyricsRepository();
         lyricsRepository.observe(trackId).observe(this, this::showLyrics);
+        lyricsRepository.loadEmbedded(trackId, (lyrics, error) -> {
+            // LiveData обновится после сохранения встроенного текста.
+        });
 
         binding.findLyricsButton.setOnClickListener(v -> findLyrics());
         binding.pickLrcButton.setOnClickListener(v ->
@@ -94,6 +97,9 @@ public class LyricsActivity extends AppCompatActivity {
         }
         if ("lrc".equals(source)) {
             return getString(R.string.lyrics_source_lrc);
+        }
+        if ("tag".equals(source)) {
+            return getString(R.string.lyrics_source_tag);
         }
         return "";
     }

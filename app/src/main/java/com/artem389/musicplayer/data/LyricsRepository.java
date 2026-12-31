@@ -14,13 +14,15 @@ public class LyricsRepository {
         void onResult(Lyrics lyrics, String error);
     }
 
+    private final Context context;
     private final LyricsDao lyricsDao;
     private final TrackDao trackDao;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public LyricsRepository(Context context) {
-        AppDatabase database = AppDatabase.getInstance(context.getApplicationContext());
+        this.context = context.getApplicationContext();
+        AppDatabase database = AppDatabase.getInstance(this.context);
         lyricsDao = database.lyricsDao();
         trackDao = database.trackDao();
     }
@@ -45,6 +47,38 @@ public class LyricsRepository {
     public void saveLrc(long trackId, String lrc) {
         String synced = lrc == null ? "" : lrc.trim();
         save(trackId, "lrc", LrcParser.toPlainText(synced), synced, 0L);
+    }
+
+    public void loadEmbedded(long trackId, FetchListener listener) {
+        executor.execute(() -> {
+            try {
+                Lyrics existing = lyricsDao.get(trackId);
+                if (hasText(existing)) {
+                    mainHandler.post(() -> listener.onResult(existing, null));
+                    return;
+                }
+                Track track = trackDao.getById(trackId);
+                if (track == null) {
+                    mainHandler.post(() -> listener.onResult(null, null));
+                    return;
+                }
+                Lyrics lyrics = EmbeddedLyricsReader.read(context, track);
+                if (lyrics == null) {
+                    mainHandler.post(() -> listener.onResult(null, null));
+                    return;
+                }
+                lyricsDao.upsert(lyrics);
+                mainHandler.post(() -> listener.onResult(lyrics, null));
+            } catch (Exception exception) {
+                mainHandler.post(() -> listener.onResult(null, null));
+            }
+        });
+    }
+
+    private static boolean hasText(Lyrics lyrics) {
+        return lyrics != null
+                && ((lyrics.plainText != null && !lyrics.plainText.trim().isEmpty())
+                || (lyrics.syncedText != null && !lyrics.syncedText.trim().isEmpty()));
     }
 
     public void fetchFromLrclib(long trackId, FetchListener listener) {
