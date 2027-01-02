@@ -8,6 +8,7 @@ import com.artem389.musicplayer.data.PlaylistRepository;
 import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.StatisticsRepository;
 import com.artem389.musicplayer.data.TrackRepository;
+import com.artem389.musicplayer.data.WaveStore;
 
 public class MusicPlayerApp extends Application {
     private TrackRepository trackRepository;
@@ -16,6 +17,7 @@ public class MusicPlayerApp extends Application {
     private BackupManager backupManager;
     private LyricsRepository lyricsRepository;
     private StatisticsRepository statisticsRepository;
+    private WaveStore waveStore;
 
     @Override
     public void onCreate() {
@@ -26,6 +28,7 @@ public class MusicPlayerApp extends Application {
         backupManager = new BackupManager(this);
         lyricsRepository = new LyricsRepository(this);
         statisticsRepository = new StatisticsRepository(this);
+        waveStore = new WaveStore(this);
     }
 
     public TrackRepository getTrackRepository() {
@@ -50,5 +53,9 @@ public class MusicPlayerApp extends Application {
 
     public StatisticsRepository getStatisticsRepository() {
         return statisticsRepository;
+    }
+
+    public WaveStore getWaveStore() {
+        return waveStore;
     }
 }

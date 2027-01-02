@@ -23,7 +23,7 @@ import com.artem389.musicplayer.data.SettingsRepository;
 import com.artem389.musicplayer.data.Track;
 import com.artem389.musicplayer.data.TrackRepository;
 import com.artem389.musicplayer.data.UpdateManager;
-import com.artem389.musicplayer.data.WaveGenerator;
+import com.artem389.musicplayer.data.WaveStore;
 import com.artem389.musicplayer.databinding.ActivityMainBinding;
 import com.artem389.musicplayer.playback.PlaybackHelper;
 import com.artem389.musicplayer.playback.PlaybackService;
@@ -34,6 +34,7 @@ import com.artem389.musicplayer.ui.UpdateFlow;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -57,6 +58,7 @@ public class MainActivity extends AppCompatActivity {
     private Runnable pendingAfterNotification;
     private String currentFragmentTag;
     private TrackRepository trackRepository;
+    private WaveStore waveStore;
     private long pendingShowTrackId = -1L;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
@@ -86,6 +88,7 @@ public class MainActivity extends AppCompatActivity {
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         trackRepository = ((MusicPlayerApp) getApplication()).getTrackRepository();
+        waveStore = ((MusicPlayerApp) getApplication()).getWaveStore();
 
         binding.bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
@@ -255,8 +258,26 @@ public class MainActivity extends AppCompatActivity {
             if (token != playRequestToken) {
                 return;
             }
+            final long currentId = controller == null
+                    ? -1L
+                    : PlaybackHelper.trackId(controller.getCurrentMediaItem());
             trackRepository.loadWaveCandidates(candidates -> {
-                final List<Track> wave = WaveGenerator.generate(candidates, null, new Random());
+                Track current = null;
+                if (currentId > 0 && candidates != null) {
+                    for (Track candidate : candidates) {
+                        if (candidate.id == currentId) {
+                            current = candidate;
+                            break;
+                        }
+                    }
+                }
+                final List<Track> wave = waveStore.nextBatch(
+                        candidates,
+                        current,
+                        Collections.<Long>emptySet(),
+                        WaveStore.BATCH_SIZE,
+                        new Random()
+                );
                 runOnUiThread(() -> {
                     if (token != playRequestToken || isFinishing() || isDestroyed()) {
                         return;
@@ -265,6 +286,11 @@ public class MainActivity extends AppCompatActivity {
                         Toast.makeText(this, R.string.wave_empty, Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    List<Long> queueIds = new ArrayList<>(wave.size());
+                    for (Track track : wave) {
+                        queueIds.add(track.id);
+                    }
+                    waveStore.saveQueue(queueIds, wave.get(0).id, true);
                     pendingTracks = wave;
                     pendingPosition = 0;
                     pendingWave = true;
@@ -275,6 +301,40 @@ public class MainActivity extends AppCompatActivity {
                 });
             });
         });
+    }
+
+    public void removeTrackFromWave(long trackId) {
+        if (controller == null || waveStore == null) {
+            return;
+        }
+        if (!PlaybackHelper.isWaveItem(controller.getCurrentMediaItem())) {
+            return;
+        }
+        int currentIndex = controller.getCurrentMediaItemIndex();
+        int count = controller.getMediaItemCount();
+        for (int i = count - 1; i > currentIndex; i--) {
+            if (PlaybackHelper.trackId(controller.getMediaItemAt(i)) == trackId) {
+                controller.removeMediaItems(i, i + 1);
+            }
+        }
+        saveWaveQueue();
+    }
+
+    private void saveWaveQueue() {
+        if (controller == null || waveStore == null) {
+            return;
+        }
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < controller.getMediaItemCount(); i++) {
+            long id = PlaybackHelper.trackId(controller.getMediaItemAt(i));
+            if (id > 0) {
+                ids.add(id);
+            }
+        }
+        long currentId = PlaybackHelper.trackId(controller.getCurrentMediaItem());
+        if (currentId > 0) {
+            waveStore.saveQueue(ids, currentId, true);
+        }
     }
 
     private void ensureNotificationPermission(Runnable after) {

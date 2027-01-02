@@ -27,11 +27,16 @@
     <string name="permission_denied">Без разрешения библиотека не сможет найти музыку.</string>
     <string name="track_actions">Действия с треком</string>
     <string name="track_actions_playlists">Плейлисты</string>
+    <string name="track_actions_wave">Волна</string>
     <string name="track_actions_interaction">Взаимодействие</string>
     <string name="track_actions_path">Показать путь</string>
     <string name="loading">Загрузка</string>
     <string name="hide_track">Скрыть</string>
     <string name="move_to_other">В прочие</string>
+    <string name="wave_exclude">Не для меня</string>
+    <string name="wave_include">Вернуть в волну</string>
+    <string name="wave_excluded_toast">Трек больше не появится в Волне</string>
+    <string name="wave_included_toast">Трек снова может попасть в Волну</string>
     <string name="show_in_music">Показать в музыке</string>
     <string name="restore_music">Вернуть в музыку</string>
     <string name="favorite">В избранное</string>

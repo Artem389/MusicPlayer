@@ -665,6 +665,12 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
         }
         addAction(container, dialog, R.string.add_to_playlist,
                 () -> showAddToPlaylistDialog(track));
+        if (track.category == Track.CATEGORY_MUSIC) {
+            addActionSection(container, R.string.track_actions_wave);
+            addAction(container, dialog,
+                    track.waveExcluded ? R.string.wave_include : R.string.wave_exclude,
+                    () -> toggleWaveExclusion(track));
+        }
 
         addActionSection(container, R.string.track_actions_interaction);
         addAction(container, dialog, R.string.share, () -> shareTrack(track));
@@ -713,6 +719,19 @@ public class LibraryFragment extends Fragment implements TrackAdapter.Listener {
             action.run();
         });
         container.addView(row);
+    }
+
+    private void toggleWaveExclusion(Track track) {
+        boolean excluded = !track.waveExcluded;
+        viewModel.setWaveExcluded(track.id, excluded);
+        if (excluded && requireActivity() instanceof MainActivity) {
+            ((MainActivity) requireActivity()).removeTrackFromWave(track.id);
+        }
+        Toast.makeText(
+                requireContext(),
+                excluded ? R.string.wave_excluded_toast : R.string.wave_included_toast,
+                Toast.LENGTH_SHORT
+        ).show();
     }
 
     private void showAddToPlaylistDialog(Track track) {

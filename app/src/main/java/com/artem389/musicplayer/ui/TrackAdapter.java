@@ -46,6 +46,7 @@ public class TrackAdapter extends ListAdapter<Track, TrackAdapter.ViewHolder> {
             return oldItem.id == newItem.id
                     && oldItem.favorite == newItem.favorite
                     && oldItem.category == newItem.category
+                    && oldItem.waveExcluded == newItem.waveExcluded
                     && oldItem.duration == newItem.duration
                     && Objects.equals(oldItem.title, newItem.title)
                     && Objects.equals(oldItem.artist, newItem.artist)

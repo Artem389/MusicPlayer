@@ -53,4 +53,11 @@ public class Track {
     public long lastPlayedAt;
     @ColumnInfo(defaultValue = "0")
     public long lastSkippedAt;
+
+    @ColumnInfo(defaultValue = "0")
+    public int heardCount;
+    @ColumnInfo(defaultValue = "0")
+    public long lastHeardAt;
+    @ColumnInfo(defaultValue = "0")
+    public boolean waveExcluded;
 }

@@ -96,6 +96,12 @@ public interface TrackDao {
     @Query("UPDATE tracks SET skipCount = skipCount + 1, lastSkippedAt = :time WHERE id = :id")
     void recordSkip(long id, long time);
 
+    @Query("UPDATE tracks SET heardCount = heardCount + 1, lastHeardAt = :time WHERE id = :id")
+    void recordHeard(long id, long time);
+
+    @Query("UPDATE tracks SET waveExcluded = :excluded WHERE id = :id")
+    void setWaveExcluded(long id, boolean excluded);
+
     @Query("SELECT * FROM tracks WHERE id = :id LIMIT 1")
     Track getById(long id);
 

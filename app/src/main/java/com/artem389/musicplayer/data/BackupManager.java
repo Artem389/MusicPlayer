@@ -461,6 +461,9 @@ public class BackupManager {
                 track.skipCount = item.optInt("skipCount", track.skipCount);
                 track.lastPlayedAt = item.optLong("lastPlayedAt", track.lastPlayedAt);
                 track.lastSkippedAt = item.optLong("lastSkippedAt", track.lastSkippedAt);
+                track.heardCount = item.optInt("heardCount", track.heardCount);
+                track.lastHeardAt = item.optLong("lastHeardAt", track.lastHeardAt);
+                track.waveExcluded = item.optBoolean("waveExcluded", track.waveExcluded);
                 trackDao.update(track);
                 importedTracks.put(backupPath, track);
             }
@@ -644,6 +647,9 @@ public class BackupManager {
         item.put("skipCount", track.skipCount);
         item.put("lastPlayedAt", track.lastPlayedAt);
         item.put("lastSkippedAt", track.lastSkippedAt);
+        item.put("heardCount", track.heardCount);
+        item.put("lastHeardAt", track.lastHeardAt);
+        item.put("waveExcluded", track.waveExcluded);
         item.put("hasAudio", hasAudio);
         return item;
     }

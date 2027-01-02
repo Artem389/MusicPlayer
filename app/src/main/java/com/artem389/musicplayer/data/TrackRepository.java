@@ -29,6 +29,10 @@ public class TrackRepository {
         void onTrack(Track track);
     }
 
+    public interface TracksCallback {
+        void onTracks(List<Track> tracks);
+    }
+
     private final AppDatabase database;
     private final TrackDao trackDao;
     private final AudioScanner audioScanner;
@@ -205,6 +209,9 @@ public class TrackRepository {
             trackWithUserState.skipCount = track.skipCount;
             trackWithUserState.lastPlayedAt = track.lastPlayedAt;
             trackWithUserState.lastSkippedAt = track.lastSkippedAt;
+            trackWithUserState.heardCount = track.heardCount;
+            trackWithUserState.lastHeardAt = track.lastHeardAt;
+            trackWithUserState.waveExcluded = track.waveExcluded;
             existingByKey.put(key(track.volumeName, track.mediaId), trackWithUserState);
         }
 
@@ -229,6 +236,9 @@ public class TrackRepository {
                 replacement.skipCount = existing.skipCount;
                 replacement.lastPlayedAt = existing.lastPlayedAt;
                 replacement.lastSkippedAt = existing.lastSkippedAt;
+                replacement.heardCount = existing.heardCount;
+                replacement.lastHeardAt = existing.lastHeardAt;
+                replacement.waveExcluded = existing.waveExcluded;
                 if ((replacement.genre == null || replacement.genre.trim().isEmpty())
                         && existing.genre != null && !existing.genre.trim().isEmpty()) {
                     replacement.genre = existing.genre;
@@ -297,11 +307,38 @@ public class TrackRepository {
         });
     }
 
+    public void loadTracksByIds(List<Long> ids, TracksCallback callback) {
+        executor.execute(() -> {
+            List<Track> tracks = new ArrayList<>();
+            if (ids != null) {
+                for (Long id : ids) {
+                    if (id == null) {
+                        continue;
+                    }
+                    Track track = trackDao.getById(id);
+                    if (track != null && !track.missing && !track.ignored
+                            && track.category == Track.CATEGORY_MUSIC) {
+                        tracks.add(track);
+                    }
+                }
+            }
+            mainHandler.post(() -> callback.onTracks(tracks));
+        });
+    }
+
     public void recordPlay(long trackId) {
         executor.execute(() -> trackDao.recordPlay(trackId, System.currentTimeMillis()));
     }
 
     public void recordSkip(long trackId) {
         executor.execute(() -> trackDao.recordSkip(trackId, System.currentTimeMillis()));
+    }
+
+    public void recordHeard(long trackId) {
+        executor.execute(() -> trackDao.recordHeard(trackId, System.currentTimeMillis()));
+    }
+
+    public void setWaveExcluded(long trackId, boolean excluded) {
+        executor.execute(() -> trackDao.setWaveExcluded(trackId, excluded));
     }
 }

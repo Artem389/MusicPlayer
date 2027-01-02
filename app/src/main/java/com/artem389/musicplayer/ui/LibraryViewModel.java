@@ -155,6 +155,10 @@ public class LibraryViewModel extends AndroidViewModel {
         repository.setCategory(track.id, category);
     }
 
+    public void setWaveExcluded(long trackId, boolean excluded) {
+        repository.setWaveExcluded(trackId, excluded);
+    }
+
     public void addToPlaylist(long playlistId, long trackId) {
         playlistRepository.addTrack(playlistId, trackId);
     }
